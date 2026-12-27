@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"sort"
+	"strconv"
 	"time"
 )
 
@@ -42,11 +43,16 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 			w.Write(js)
 		})
 	}
+	mux.HandleFunc("GET /timing", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		fmt.Fprint(w, s.timing.String())
+	})
 	state := func(w http.ResponseWriter) {
 		s.mu.Lock()
 		now := s.now()
 		_, off := now.Zone()
-		out := map[string]any{"now": now.UnixMilli(), "tz": off, "settings": s.set, "screens": screens(),
+		out := map[string]any{"ver": s.ver, "now": now.UnixMilli(), "tz": off, "settings": s.set, "screens": screens(),
 			"cues": append([]Cue{}, s.cues...),
 			"undo": s.undo != nil && now.Before(s.undoUntil)}
 		if t := s.timer; t != nil {
@@ -58,7 +64,21 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		json.NewEncoder(w).Encode(out)
 	}
-	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) { state(w) })
+	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
+		// A phone that says what it has seen is answered at the next change, so it shows at once.
+		s.mu.Lock()
+		same, ch := r.URL.Query().Get("after") == strconv.Itoa(s.ver), s.changed
+		s.mu.Unlock()
+		if same {
+			select {
+			case <-ch:
+			case <-time.After(2 * time.Second):
+			case <-r.Context().Done():
+				return
+			}
+		}
+		state(w)
+	})
 	mux.HandleFunc("POST /api/{do}", func(w http.ResponseWriter, r *http.Request) {
 		// Requiring JSON stops other websites from pressing the buttons.
 		if r.Header.Get("Content-Type") != "application/json" {

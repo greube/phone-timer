@@ -198,7 +198,7 @@ function draw(){
 
 function say(m){$('msg').hidden=!m;$('msg').textContent=m||''}
 async function call(url,opt){
-  const n=++seq, c=new AbortController(), k=setTimeout(()=>c.abort(),4000);
+  const n=++seq, c=new AbortController(), k=setTimeout(()=>c.abort(),5000);
   try{
     const r=await fetch(url,{...opt,signal:c.signal,cache:'no-store'});
     if(!r.ok){say(await r.text());return false}
@@ -209,7 +209,10 @@ async function call(url,opt){
   finally{clearTimeout(k)}
 }
 const send=(what,body={})=>call('/api/'+what,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-async function poll(){await call('/api/state');setTimeout(poll,1000)}
+async function poll(){ // the PC answers as soon as something changes, or after 2 seconds
+  const ok=await call('/api/state'+(st?'?after='+st.ver:''));
+  setTimeout(poll,ok?0:1000);
+}
 
 // Editor
 function setKind(k){
