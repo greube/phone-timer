@@ -26,6 +26,7 @@ One Go program, no installer, no runtime dependencies.
 | File | What it does |
 |---|---|
 | `timer.go` | Timer and saved-list logic, undo, saving to disk, choosing what the bar shows |
+| `timing.go` | Records how long each update of the bar takes, shown at `/timing` |
 | `render.go` | Draws the bar as an image (embedded fonts) |
 | `server.go` | Serves the phone page and API |
 | `main_windows.go` | Overlay window, tray icon, screens, start with Windows |
@@ -33,7 +34,7 @@ One Go program, no installer, no runtime dependencies.
 | `assets/phone.html` | The whole phone page, no build step |
 | `assets/runsheet.js` | Reads the service run PDF. The only file that knows its layout |
 | `assets/pdf/` | pdf.js 4.10.38, legacy build, Apache 2.0. Unmodified |
-| `timer_test.go`, `load_test.go`, `test/` | Tests |
+| `timer_test.go`, `load_test.go`, `speed_test.go`, `test/` | Tests |
 | `winres/`, `rsrc_windows_amd64.syso` | Icon, version info, DPI manifest |
 
 ### Behaviour to keep
@@ -56,9 +57,17 @@ One Go program, no installer, no runtime dependencies.
 - Any other item with length `0` has none: it is listed, and tapping it asks for a length.
 - Loading replaces untouched timers from the last load. Timers people added or edited stay, and so does the countdown on screen.
 
+### Keeping time
+
+- `run` in `main_windows.go` wakes when the clock text is due to change, or at once when a phone changes something. The next second is drawn ahead of time.
+- The window thread only hands finished pictures to Windows (`UpdateLayeredWindow`). Keep network, disk and drawing off it.
+- Saving to disk happens in the background.
+- The program asks Windows for high priority and no power throttling.
+- If the bar ever looks slow, open `/timing` on the phone link: it shows which step took long, and when.
+
 ### API
 
-`GET /api/state` returns everything. Phones poll it once a second. Actions are `POST /api/{action}` with `Content-Type: application/json`; that header is required because it stops other websites from triggering actions.
+`GET /api/state` returns everything. With `?after=` and the last `ver`, it answers at the next change or after 2 seconds, so phones see changes at once. Actions are `POST /api/{action}` with `Content-Type: application/json`; that header is required because it stops other websites from triggering actions.
 
 | Action | Body |
 |---|---|
@@ -80,15 +89,20 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H wi
 go build -o /tmp/srv . && python3 test/phone_test.py /tmp/srv /path/to/chrome
 python3 test/load_test.py /tmp/srv /path/to/chrome              # loading a made-up service run
 python3 test/load_test.py /tmp/srv /path/to/chrome real.pdf     # print what it reads from a real one
+# How fast the bar reacts, under wine (needs python-xlib)
+test/speed_test.sh BackstageTimer.exe
 # The exe under wine (Linux, optional)
 test/wine_test.sh BackstageTimer.exe test/display.png
 ```
 
 In PowerShell, set `$env:CGO_ENABLED=0` first and run the same `go build` without the variables in front. Quit the running copy from its tray icon before replacing the exe. Only regenerate the `.syso` (`go-winres make --arch amd64`) if the icon or version changes.
 
+### Tested on the real PC
+
+Reuben confirmed on 27 December 2026 that the bar ticks every second. Before the speed work it skipped seconds there, which never happened under wine.
+
 ### Not tested yet
 
-- A real Windows PC. It has only run under wine: overlay, timers and restart worked.
 - More than one screen, display scaling, the tray menu, Start with Windows, and the Windows Firewall prompt.
 - A real phone, including picking the PDF. The page was tested in phone-sized Chrome, not iPhone Safari. The PDF reader needs a fairly recent phone browser.
 - The load feature under wine. An Elvanto plan with headings, or with names long enough to wrap: the one real PDF so far had neither.

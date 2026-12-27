@@ -95,7 +95,10 @@ func TestFlow(t *testing.T) {
 		t.Error("paused")
 	}
 	s.timer.End = wall().Add(time.Hour)
+	s.mu.Lock()
 	s.save()
+	s.mu.Unlock()
+	s.flush()
 	if r := newStore(p); r.timer == nil || !r.timer.End.Equal(s.timer.End) || len(r.cues) != 2 {
 		t.Error("not restored after restart")
 	}

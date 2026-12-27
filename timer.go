@@ -87,13 +87,18 @@ type Store struct {
 	identifyUntil time.Time
 	addressUntil  time.Time
 	path          string
+	ver           int           // goes up with every change
+	changed       chan struct{} // closed at the next change
+	unsaved       []byte
+	fileMu        sync.Mutex // held while writing the file
 	now           func() time.Time
+	timing        timing
 }
 
 func wall() time.Time { return time.Now().Round(0) } // wall clock, so finish times follow the PC clock
 
 func newStore(path string) *Store {
-	s := &Store{path: path, now: wall, set: Settings{Height: 30}}
+	s := &Store{path: path, now: wall, set: Settings{Height: 30}, changed: make(chan struct{})}
 	if b, err := os.ReadFile(path); err == nil {
 		var v saved
 		if json.Unmarshal(b, &v) == nil {
@@ -113,11 +118,40 @@ func newStore(path string) *Store {
 	return s
 }
 
+// notify wakes the bar and any waiting phones.
+func (s *Store) notify() {
+	s.ver++
+	close(s.changed)
+	s.changed = make(chan struct{})
+}
+
+func (s *Store) changes() <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.changed
+}
+
+// save writes in the background, so a slow disk never holds up the bar or the phones.
 func (s *Store) save() {
+	s.notify()
 	if s.path == "" {
 		return
 	}
-	b, _ := json.Marshal(saved{s.timer, s.cues, s.set})
+	s.unsaved, _ = json.Marshal(saved{s.timer, s.cues, s.set})
+	go s.flush()
+}
+
+// flush writes the newest state, if it isn't on disk yet.
+func (s *Store) flush() {
+	s.fileMu.Lock()
+	defer s.fileMu.Unlock()
+	s.mu.Lock()
+	b := s.unsaved
+	s.unsaved = nil
+	s.mu.Unlock()
+	if b == nil {
+		return
+	}
 	os.MkdirAll(filepath.Dir(s.path), 0o755)
 	tmp := s.path + ".tmp"
 	if os.WriteFile(tmp, b, 0o644) == nil {
@@ -360,6 +394,7 @@ func (s *Store) showAddress(d time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.addressUntil = s.now().Add(d)
+	s.notify()
 }
 
 // clock matches the backstage display: 03:14 counting down, -03:14 once over.
@@ -379,6 +414,24 @@ func clock(r time.Duration) (text string, over bool) {
 	return
 }
 
+// nextSecond is how long until the clock text changes.
+func nextSecond(left time.Duration) time.Duration {
+	if d := (left%time.Second + time.Second) % time.Second; d > 0 {
+		return d
+	}
+	return time.Second
+}
+
+// wait is how long the current frame lasts, if nobody changes anything. Never more than a second.
+func (s *Store) wait() time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.timer == nil || s.timer.Paused {
+		return time.Second
+	}
+	return nextSecond(s.timer.remaining(s.now()))
+}
+
 // Frame is everything the bar needs to draw. A zero Mode means "show nothing".
 type Frame struct {
 	Mode  string // "", "run", "over", "paused", "address", "identify"
@@ -386,10 +439,13 @@ type Frame struct {
 	Label string
 }
 
-func (s *Store) frame(address string) (Frame, Settings) {
+func (s *Store) frame(address string) (Frame, Settings) { return s.frameIn(0, address) }
+
+// frameIn is the frame that will be due a little later, if nobody changes anything.
+func (s *Store) frameIn(d time.Duration, address string) (Frame, Settings) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	now := s.now()
+	now := s.now().Add(d)
 	switch {
 	case s.timer != nil:
 		txt, over := clock(s.timer.remaining(now))

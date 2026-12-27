@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -31,13 +32,9 @@ var (
 	pPostQuit        = user32.NewProc("PostQuitMessage")
 	pPostMessage     = user32.NewProc("PostMessageW")
 	pFindWindow      = user32.NewProc("FindWindowW")
-	pSetTimer        = user32.NewProc("SetTimer")
 	pSetWindowPos    = user32.NewProc("SetWindowPos")
 	pShowWindow      = user32.NewProc("ShowWindow")
-	pSetLayered      = user32.NewProc("SetLayeredWindowAttributes")
-	pInvalidate      = user32.NewProc("InvalidateRect")
-	pBeginPaint      = user32.NewProc("BeginPaint")
-	pEndPaint        = user32.NewProc("EndPaint")
+	pUpdateLayered   = user32.NewProc("UpdateLayeredWindow")
 	pEnumMonitors    = user32.NewProc("EnumDisplayMonitors")
 	pGetMonitorInfo  = user32.NewProc("GetMonitorInfoW")
 	pRegisterMessage = user32.NewProc("RegisterWindowMessageW")
@@ -49,10 +46,14 @@ var (
 	pForeground      = user32.NewProc("SetForegroundWindow")
 	pGetCursor       = user32.NewProc("GetCursorPos")
 	pMessageBox      = user32.NewProc("MessageBoxW")
-	pStretchDIBits   = gdi32.NewProc("StretchDIBits")
+	pCreateDC        = gdi32.NewProc("CreateCompatibleDC")
+	pCreateDIB       = gdi32.NewProc("CreateDIBSection")
+	pSelectObject    = gdi32.NewProc("SelectObject")
+	pDeleteObject    = gdi32.NewProc("DeleteObject")
 	pNotifyIcon      = shell32.NewProc("Shell_NotifyIconW")
 	pShellExecute    = shell32.NewProc("ShellExecuteW")
 	pGetModule       = kernel32.NewProc("GetModuleHandleW")
+	pSetProcessInfo  = kernel32.NewProc("SetProcessInformation")
 )
 
 const (
@@ -61,6 +62,7 @@ const (
 	runKey    = `Software\Microsoft\Windows\CurrentVersion\Run`
 	wmTray    = 0x8001
 	wmAddress = 0x8002
+	wmFrame   = 0x8003
 )
 
 type rect struct{ L, T, R, B int32 }
@@ -80,14 +82,6 @@ type wndClass struct {
 	Instance, Icon, Cursor, Background uintptr
 	Menu, Name                         *uint16
 	IconSm                             uintptr
-}
-type paintStruct struct {
-	Hdc       uintptr
-	Erase     int32
-	Paint     rect
-	Restore   int32
-	IncUpdate int32
-	Reserved  [32]byte
 }
 type bitmapInfo struct {
 	Size                         uint32
@@ -123,20 +117,31 @@ type monitor struct {
 	primary bool
 }
 
+// picture is one finished frame on its way to the window. No image means hide the bar.
+type picture struct {
+	im    *image.RGBA
+	r     rect
+	t     frameTime
+	ready time.Time
+}
+
 type app struct {
-	store    *Store
-	port     int
-	hwnd     uintptr
-	icon     uintptr
-	taskbar  uintptr
-	last     Frame
-	lastRect rect
-	pix      *image.RGBA
-	visible  bool
-	ticks    int
-	monMu    sync.Mutex
-	mons     []monitor
-	addr     string
+	store   *Store
+	port    int
+	hwnd    uintptr
+	icon    uintptr
+	taskbar uintptr
+	next    atomic.Pointer[picture]
+	addr    atomic.Pointer[string]
+	// Only for the window thread:
+	shown        *picture
+	raised       time.Time
+	dc, bmp      uintptr
+	bits         []byte
+	bitsW, bitsH int32
+
+	monMu sync.Mutex
+	mons  []monitor
 }
 
 var a app
@@ -154,7 +159,7 @@ var enumCB = syscall.NewCallback(func(h, dc uintptr, r *rect, l uintptr) uintptr
 	return 1
 })
 
-// refreshMonitors runs on the window thread only.
+// refreshMonitors is only called from run, and once before it starts.
 func (a *app) refreshMonitors() {
 	enumBuf = nil
 	pEnumMonitors.Call(0, 0, enumCB, 0)
@@ -199,52 +204,132 @@ func (a *app) barRect(s Settings) (rect, bool) {
 	return r, true
 }
 
-func (a *app) tick() {
-	if a.ticks%10 == 0 {
-		a.refreshMonitors()
+// paint makes the picture in the form Windows wants, with red and blue swapped.
+func paint(fr Frame, r rect) *image.RGBA {
+	im := render(fr, int(r.R-r.L), int(r.B-r.T))
+	for i := 0; i < len(im.Pix); i += 4 {
+		im.Pix[i], im.Pix[i+2] = im.Pix[i+2], im.Pix[i]
 	}
-	if a.ticks%100 == 0 {
-		a.addr = addresses(a.port)[0]
-	}
-	a.ticks++
-	fr, set := a.store.frame(a.addr)
-	r, ok := a.barRect(set)
-	if fr.Mode == "" || !ok {
-		if a.visible {
-			pShowWindow.Call(a.hwnd, 0)
-			a.visible = false
+	return im
+}
+
+// run works out what the bar should show and draws it. It wakes the moment the clock text is due
+// to change, or something is changed on a phone, and never makes the window wait.
+func (a *app) run() {
+	var last Frame
+	var lastRect rect
+	var im *image.RGBA
+	var early Frame // drawn ahead of time, so a busy PC still changes on the second
+	var earlyRect rect
+	var earlyIm *image.RGBA
+	checked := time.Now()
+	due := time.Now()
+	for {
+		woke := time.Now()
+		ch := a.store.changes() // before looking, so nothing is missed
+		if woke.Sub(checked) >= time.Second {
+			a.refreshMonitors()
+			checked = woke
 		}
-		a.last = Frame{}
-		return
-	}
-	if fr != a.last || r != a.lastRect {
-		im := render(fr, int(r.R-r.L), int(r.B-r.T))
-		for i := 0; i < len(im.Pix); i += 4 { // RGBA to the BGRA Windows wants
-			im.Pix[i], im.Pix[i+2] = im.Pix[i+2], im.Pix[i]
+		fr, set := a.store.frame(*a.addr.Load())
+		r, ok := a.barRect(set)
+		if fr.Mode == "" || !ok {
+			fr, im = Frame{}, nil
+		} else if fr != last || r != lastRect {
+			if earlyIm != nil && fr == early && r == earlyRect {
+				im = earlyIm
+			} else {
+				im = paint(fr, r)
+			}
 		}
-		a.pix = im
-		a.last = fr
-		pInvalidate.Call(a.hwnd, 0, 0)
-	}
-	// Stay on top even if the browser is reopened or goes fullscreen again.
-	if !a.visible || r != a.lastRect || a.ticks%10 == 0 {
-		const noActivate, show = 0x10, 0x40
-		pSetWindowPos.Call(a.hwnd, ^uintptr(0), uintptr(r.L), uintptr(r.T), uintptr(r.R-r.L), uintptr(r.B-r.T), noActivate|show)
-		a.visible = true
-		a.lastRect = r
+		last, lastRect = fr, r
+		a.next.Store(&picture{im, r, frameTime{at: woke, wake: max(0, woke.Sub(due)), draw: time.Since(woke)}, time.Now()})
+		pPostMessage.Call(a.hwnd, wmFrame, 0, 0)
+
+		wait := a.store.wait()
+		due = time.Now().Add(wait)
+		if fr, _ := a.store.frameIn(wait, *a.addr.Load()); im != nil && fr.Mode != "" && fr != last && (earlyIm == nil || fr != early || r != earlyRect) {
+			early, earlyRect, earlyIm = fr, r, paint(fr, r)
+		}
+		select {
+		case <-ch:
+			due = time.Now()
+		case <-time.After(time.Until(due)):
+		}
 	}
 }
 
-func (a *app) paint() {
-	var ps paintStruct
-	dc, _, _ := pBeginPaint.Call(a.hwnd, uintptr(unsafe.Pointer(&ps)))
-	if im := a.pix; im != nil {
-		w, h := im.Rect.Dx(), im.Rect.Dy()
-		bi := bitmapInfo{Size: 40, W: int32(w), H: int32(-h), Planes: 1, Bits: 32}
-		pStretchDIBits.Call(dc, 0, 0, uintptr(w), uintptr(h), 0, 0, uintptr(w), uintptr(h),
-			uintptr(unsafe.Pointer(&im.Pix[0])), uintptr(unsafe.Pointer(&bi)), 0, 0x00CC0020)
+// show puts the newest picture on screen. It runs on the window thread and only does quick work.
+func (a *app) show() {
+	p := a.next.Load()
+	if p == nil {
+		return
 	}
-	pEndPaint.Call(a.hwnd, uintptr(unsafe.Pointer(&ps)))
+	if p.im == nil {
+		if a.shown != nil && a.shown.im != nil {
+			pShowWindow.Call(a.hwnd, 0)
+		}
+		a.shown = p
+		return
+	}
+	hidden := a.shown == nil || a.shown.im == nil
+	if hidden || a.shown.im != p.im {
+		ok := a.push(p)
+		p.t.show = time.Since(p.ready)
+		a.store.timing.add(p.t, ok)
+	}
+	a.shown = p
+	// Stay on top even if the browser is reopened or goes fullscreen again.
+	if hidden || time.Since(a.raised) >= time.Second {
+		const noSize, noMove, noActivate, show = 0x1, 0x2, 0x10, 0x40
+		pSetWindowPos.Call(a.hwnd, ^uintptr(0), 0, 0, 0, 0, noSize|noMove|noActivate|show)
+		a.raised = time.Now()
+	}
+}
+
+// push hands the picture straight to the Windows compositor, along with where it goes.
+func (a *app) push(p *picture) bool {
+	w, h := int32(p.im.Rect.Dx()), int32(p.im.Rect.Dy())
+	if a.bits == nil || a.bitsW != w || a.bitsH != h {
+		if a.dc == 0 {
+			a.dc, _, _ = pCreateDC.Call(0)
+		}
+		bi := bitmapInfo{Size: 40, W: w, H: -h, Planes: 1, Bits: 32}
+		var bits unsafe.Pointer
+		bmp, _, _ := pCreateDIB.Call(a.dc, uintptr(unsafe.Pointer(&bi)), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
+		if bmp == 0 {
+			return false
+		}
+		pSelectObject.Call(a.dc, bmp)
+		if a.bmp != 0 {
+			pDeleteObject.Call(a.bmp)
+		}
+		a.bmp, a.bitsW, a.bitsH = bmp, w, h
+		a.bits = unsafe.Slice((*byte)(bits), int(w)*int(h)*4)
+	}
+	copy(a.bits, p.im.Pix)
+	to, size, from := point{p.r.L, p.r.T}, point{w, h}, point{}
+	const opaque = 4
+	ok, _, _ := pUpdateLayered.Call(a.hwnd, 0, uintptr(unsafe.Pointer(&to)), uintptr(unsafe.Pointer(&size)),
+		a.dc, uintptr(unsafe.Pointer(&from)), 0, 0, opaque)
+	return ok != 0
+}
+
+// keepPace asks Windows not to slow this program down, however busy the PC is or however long
+// nobody clicks on it. It uses very little, so nothing else notices.
+func keepPace() {
+	windows.SetPriorityClass(windows.CurrentProcess(), windows.HIGH_PRIORITY_CLASS)
+	// Power throttling off: version 1, both kinds controlled, neither switched on. Ignored before Windows 10 1709.
+	state := [3]uint32{1, 1 | 4, 0}
+	if pSetProcessInfo.Find() == nil {
+		pSetProcessInfo.Call(uintptr(windows.CurrentProcess()), 4, uintptr(unsafe.Pointer(&state)), unsafe.Sizeof(state))
+	}
+}
+
+// findAddress can take a while on some networks, so it stays off the bar's threads.
+func (a *app) findAddress() {
+	s := addresses(a.port)[0]
+	a.addr.Store(&s)
 }
 
 func (a *app) tray(op uintptr) {
@@ -317,13 +402,8 @@ func (a *app) menu() {
 
 func wndProc(h, m, w, l uintptr) uintptr {
 	switch m {
-	case 0x0F:
-		a.paint()
-		return 0
-	case 0x14: // no background erase, so no flicker
-		return 1
-	case 0x113:
-		a.tick()
+	case wmFrame:
+		a.show()
 		return 0
 	case 0x84: // clicks go straight through
 		return ^uintptr(0)
@@ -370,7 +450,7 @@ func main() {
 		fatal(fmt.Sprintf("Couldn't start the phone page: %v", err))
 	}
 	a.port = port
-	a.addr = addresses(port)[0]
+	a.findAddress()
 	a.refreshMonitors()
 	go func() {
 		if err := serve(l, handler(a.store, a.screens)); err != nil {
@@ -392,18 +472,24 @@ func main() {
 	if a.hwnd == 0 {
 		fatal(fmt.Sprintf("Couldn't create the timer bar: %v", err))
 	}
-	pSetLayered.Call(a.hwnd, 0, 255, 2)
 	a.taskbar, _, _ = pRegisterMessage.Call(up(w16("TaskbarCreated")))
 	a.tray(0)
 	if !quiet {
 		a.store.showAddress(30 * time.Second)
 	}
-	pSetTimer.Call(a.hwnd, 1, 100, 0)
+	keepPace()
+	go a.run()
+	go func() {
+		for range time.Tick(10 * time.Second) {
+			a.findAddress()
+		}
+	}()
 
 	var m msg
 	for {
 		r, _, _ := pGetMessage.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
 		if int32(r) <= 0 {
+			a.store.flush()
 			return
 		}
 		pTranslate.Call(uintptr(unsafe.Pointer(&m)))
