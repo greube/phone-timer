@@ -191,7 +191,7 @@ function draw(){
   }
   $('report').firstElementChild.hidden=!st.recording; $('report').lastElementChild.textContent=st.recording?'Service report, recording':'Service report';
   const g=gone&&performance.now()<gone.until;
-  $('toast').hidden=!(g||st.undo);
+  $('toast').hidden=!(g||st.undo>performance.now()-got);
   $('toastText').textContent=g?'Timer deleted':t?'Timer switched':'Timer cleared';
 
   const s=st.settings, n=st.screens.length, cur=s.screen>=1&&s.screen<=n?s.screen:Math.min(2,n);
@@ -298,7 +298,7 @@ $('up').onclick=()=>move(-1); $('down').onclick=()=>move(1);
 $('del').onclick=async()=>{
   const index=st.cues.findIndex(c=>c.id===ed.id), cue=st.cues[index];
   $('editor').close();
-  if(cue&&await send('delete',{id:cue.id})){gone={cue,index,until:performance.now()+15000};draw()}
+  if(cue&&await send('delete',{id:cue.id})){gone={cue,index,until:performance.now()+5000};draw()}
 };
 for(const d of document.querySelectorAll('dialog'))d.addEventListener('click',e=>{
   const r=d.getBoundingClientRect(); if(e.target===d&&e.clientY<r.top)d.close(); // tap outside to cancel

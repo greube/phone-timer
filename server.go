@@ -106,10 +106,14 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 		s.mu.Lock()
 		now := s.now()
 		_, off := now.Zone()
+		undo := int64(0) // milliseconds left to undo
+		if s.undo != nil {
+			undo = max(0, s.undoUntil.Sub(now).Milliseconds())
+		}
 		out := map[string]any{"ver": s.ver, "now": now.UnixMilli(), "tz": off, "settings": s.set, "screens": screens(),
 			"cues":      append([]Cue{}, s.cues...),
 			"recording": s.recording() != "",
-			"undo":      s.undo != nil && now.Before(s.undoUntil)}
+			"undo":      undo}
 		if t := s.timer; t != nil {
 			out["timer"] = map[string]any{"cue": t.Cue, "kind": t.Kind, "label": t.Label, "paused": t.Paused,
 				"left": t.remaining(now).Milliseconds()}

@@ -63,7 +63,10 @@ type PlanItem struct {
 	At      string `json:"at,omitempty"` // planned start, 10:00:00
 }
 
-const maxCues = 100
+const (
+	maxCues = 100
+	undoFor = 5 * time.Second // how long phones offer Undo
+)
 
 var errFull = errors.New("That's the most timers the list can hold")
 
@@ -351,7 +354,7 @@ func (s *Store) start(id string) error {
 		tap.Finish = t.End
 	}
 	s.note(tap)
-	s.undo, s.undoUntil = s.timer, now.Add(15*time.Second) // a mis-tap can be taken back
+	s.undo, s.undoUntil = s.timer, now.Add(undoFor) // a mis-tap can be taken back
 	s.timer = t
 	s.addressUntil, s.identifyUntil = time.Time{}, time.Time{}
 	s.save()
@@ -403,7 +406,7 @@ func (s *Store) clear() {
 	defer s.mu.Unlock()
 	if s.timer != nil {
 		s.note(Tap{Do: "clear"})
-		s.undo, s.undoUntil = s.timer, s.now().Add(15*time.Second)
+		s.undo, s.undoUntil = s.timer, s.now().Add(undoFor)
 	}
 	s.timer = nil
 	s.save()
@@ -412,7 +415,7 @@ func (s *Store) clear() {
 func (s *Store) restore() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.undo != nil && s.now().Before(s.undoUntil) {
+	if s.undo != nil && s.now().Before(s.undoUntil.Add(time.Second)) { // a second more, for a tap already on its way
 		s.note(Tap{Do: "undo"})
 		s.timer, s.undo = s.undo, nil
 		s.save()

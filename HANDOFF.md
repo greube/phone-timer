@@ -54,7 +54,7 @@ One Go program, no installer, no runtime dependencies.
 - The window is always on top, click-through and never takes focus. It is hidden when no timer is set, so the original bar shows again.
 - Green while running, grey when paused, red (`#CC0000`) from zero. Overtime reads `-03:14`, matching the existing display. The green is a guess: Reuben hasn't said what colour his bar is before it goes over.
 - Finish times use the PC's clock, not the phone's. A time up to an hour ago starts in overtime; anything older means tomorrow. Finish-time timers can't be paused.
-- Tapping a timer starts it at once. Switching, clearing or deleting can be undone for 15 seconds.
+- Tapping a timer starts it at once. Switching, clearing or deleting can be undone for 5 seconds.
 - Editing the timer that is on screen updates it live. Changing a length shifts the remaining time by the difference.
 - Taking a minute off never pushes a running countdown past zero.
 - The list, settings and running timer are saved in `%AppData%\BackstageTimer\state.json` and survive a restart. A timer more than 2 hours over is dropped on start.

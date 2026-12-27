@@ -1,7 +1,7 @@
 """End-to-end check of the service log page and the login messages.
 Usage: go build -o /tmp/srv . && python3 test/log_page_test.py /tmp/srv [chrome path]
 Needs: pip install playwright. Screenshots go to test/out/."""
-import json, os, subprocess, sys, tempfile
+import json, os, subprocess, sys, tempfile, time
 from playwright.sync_api import sync_playwright, expect
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -44,6 +44,10 @@ try:
         pg.click('#go'); expect(pg.locator('#recText')).to_have_text('Recording'); expect(pg.locator('.verdict')).to_have_text('Recording now')
         pg.click('text=Back to timers'); expect(pg.locator('#report')).to_have_text('Service report, recording')
         pg.click('#add'); pg.fill('#name', '<b>Now</b>'); pg.click('#save'); pg.click('.play'); expect(pg.locator('#live')).to_be_visible()
+        pg.click('#clear'); expect(pg.locator('#toast')).to_be_visible(); pg.click('#undo'); expect(pg.locator('#live')).to_be_visible()
+        pg.click('#clear'); t0 = time.time(); expect(pg.locator('#toast')).to_be_visible(); expect(pg.locator('#toast')).to_be_hidden(timeout=9000)
+        assert 4.5 < time.time() - t0 < 5.8, time.time() - t0
+        pg.click('.play'); expect(pg.locator('#live')).to_be_visible()
         pg.screenshot(path=f'{OUT}/g5.png'); pg.click('#report'); expect(pg.locator('.seg b')).to_have_text('<b>Now</b>'); expect(pg.locator('.tag')).to_have_text('On screen now')
         assert pg.locator('option').count() == 2
         pg.screenshot(path=f'{OUT}/g3.png')
