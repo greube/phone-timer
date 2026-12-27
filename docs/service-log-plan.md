@@ -1,6 +1,6 @@
 # Service log: plan
 
-Status: proposed 27 December 2026. Not built. Waiting for Reuben's answers at the end.
+Status: proposed 27 December 2026. Not built. Waiting for Reuben's go-ahead.
 
 **Why:** the team looks back at each service to see what went over time and what happened.
 **Must not:** add anything to do or tap during a service. The log writes itself.
@@ -71,14 +71,35 @@ Anything folded away stays visible under "What happened", so nobody has to trust
 1. Record taps. Useful at once, because services are then kept for later steps.
 2. Work out segments, tested with the table above and a made-up service.
 3. The page.
-4. Sharing, depending on the answer below.
+4. Tunnel safety: the refusal and the sign-in message. Must be done before the tunnel is switched on.
 
 ## Limits
 
 - It knows what was tapped, not what happened on stage. If someone taps late, the log is late.
 - It can't say who tapped, because phones don't log in.
 
-## Questions for Reuben
+## Away from church: Cloudflare Tunnel
 
-1. Where does the team look back at the log: on a phone at church, or somewhere else later in the week? The page only works on the church WiFi, so the second needs a file, a print or an email.
-2. Do things before 10:00, such as Background Music and End Rehearsal, belong in the summary? The plan lists them separately, outside the totals.
+Reuben may put a Cloudflare Tunnel in front of the app, for reading the log and for controlling timers (decided 27 December 2026). The log works on the church WiFi without it.
+
+**The app has no PIN, so the tunnel must have a login.** Without one, anyone with the address could change timers mid-service.
+
+Set up in Cloudflare (Reuben):
+
+- A domain on Cloudflare. Its throwaway tunnel addresses can't have a login.
+- Cloudflare Access on the address, allowing named email addresses, which get a code by email. Set the login to last a month, the longest it allows; the default is a day.
+- In the tunnel's settings, turn on **Protect with Access**, so the backstage PC refuses anything that hasn't logged in.
+- Point the tunnel at `http://localhost:80`, or the port shown in the tray menu if it's different.
+
+Build in the app:
+
+- Refuse any request that came through Cloudflare without an Access login, with a message saying the login isn't switched on. This catches a forgotten setting. It is a safety net, not the lock: Access and the tunnel do the real checking.
+- When a login runs out, say so and offer to sign in again. Without this the phone page would wrongly blame the WiFi. Access answers 401 if requests carry `X-Requested-With: XMLHttpRequest`.
+- A **Save** button on the log, because the page can't be reached while the backstage PC is off.
+
+On the day, phones at church should keep using the WiFi address, so a service never depends on the internet.
+
+## Settled
+
+- The log is read in a browser, at church or through the tunnel. No email.
+- Items before the service start, such as Background Music, are listed separately and left out of the totals. This is the plan's choice; Reuben can change it.
