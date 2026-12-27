@@ -14,6 +14,9 @@ import (
 //go:embed assets/phone.html
 var phoneHTML []byte
 
+//go:embed assets/log.html
+var logHTML []byte
+
 //go:embed assets/runsheet.js
 var runsheetJS []byte
 
@@ -31,10 +34,27 @@ type ScreenInfo struct {
 
 func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	for path, html := range map[string][]byte{"/{$}": phoneHTML, "/log": logHTML} {
+		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			w.Write(html)
+		})
+	}
+	// The list of services, or one of them worked out.
+	mux.HandleFunc("GET /api/log", func(w http.ResponseWriter, r *http.Request) {
+		var out any = append([]string{}, s.logs()...)
+		if id := r.URL.Query().Get("id"); id != "" {
+			l, ok := s.serviceLog(id)
+			if !ok {
+				http.Error(w, "That service isn't in the log", 404)
+				return
+			}
+			out = l
+		}
+		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
-		w.Write(phoneHTML)
+		json.NewEncoder(w).Encode(out)
 	})
 	for path, js := range map[string][]byte{"/runsheet.js": runsheetJS, "/pdf/pdf.min.mjs": pdfJS, "/pdf/pdf.worker.min.mjs": pdfWorkerJS} {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
@@ -92,6 +112,7 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 			Screen int
 			Height float64
 			Items  []PlanItem
+			Sheet  *Sheet
 		}
 		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&b) != nil {
 			http.Error(w, "Bad request", 400)
@@ -104,7 +125,7 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 		case "save":
 			err = s.saveCue(b.Cue, b.Index)
 		case "load":
-			err = s.loadPlan(b.Items)
+			err = s.loadPlan(b.Items, b.Sheet)
 		case "delete":
 			s.deleteCue(b.ID)
 		case "move":
@@ -131,7 +152,21 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 		}
 		state(w)
 	})
-	return mux
+	return needLogin(mux)
+}
+
+// needLogin turns away anything that came through a Cloudflare Tunnel without a Cloudflare Access login,
+// because there is no PIN here. It catches a forgotten setting. It doesn't check the login itself:
+// Access and the tunnel's "Protect with Access" setting do that.
+func needLogin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := r.Header
+		if (h.Get("Cf-Ray") != "" || h.Get("Cf-Connecting-Ip") != "" || h.Get("Cdn-Loop") != "") && h.Get("Cf-Access-Jwt-Assertion") == "" {
+			http.Error(w, "Backstage Timer is closed to the internet until a login is set up. Turn on Cloudflare Access for this address.", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // listen takes the first free port. After a restart it first waits for the old one to come free.

@@ -51,7 +51,7 @@ func TestEveryActionWakes(t *testing.T) {
 	do("undo", s.restore)
 	do("settings", func() { s.settings(Settings{0, 30}) })
 	do("address", func() { s.showAddress(time.Second) })
-	do("load", func() { s.loadPlan([]PlanItem{{"x", 1}}) })
+	do("load", func() { s.loadPlan([]PlanItem{{Label: "x", Seconds: 1}}, nil) })
 	do("delete", func() { s.deleteCue("a") })
 }
 

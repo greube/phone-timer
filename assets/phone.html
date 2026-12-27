@@ -14,6 +14,7 @@ html,body{margin:0;background:#000;color:#fff;font:18px/1.35 Arial,Helvetica,san
 main{max-width:480px;margin:0 auto;padding:calc(12px + env(safe-area-inset-top)) 16px calc(110px + env(safe-area-inset-bottom))}
 button,input{font:inherit;color:inherit}
 button{border:0;border-radius:12px;background:var(--panel);min-height:56px;padding:0 8px;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+a.button{display:flex;align-items:center;justify-content:center;min-height:56px;border-radius:12px;background:var(--raise);color:inherit;text-decoration:none}
 button:active{filter:brightness(1.4)}
 button:focus-visible,input:focus-visible{outline:3px solid #ff0;outline-offset:2px}
 svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block;margin:auto}
@@ -135,6 +136,7 @@ button:disabled{opacity:.35}
     <div id="screenWrap" class="stack"><span class="dim">Which screen</span><div class="row" id="screens"></div></div>
     <span class="dim">Bar height, <span id="hNow"></span>% of the screen</span>
     <div class="row"><button id="hLess">Shorter</button><button id="hMore">Taller</button><button id="hReset">Reset</button></div>
+    <a class="button" href="/log">Service log</a>
     <button id="done">Done</button>
   </div>
 </dialog>
@@ -197,15 +199,21 @@ function draw(){
 }
 
 function say(m){$('msg').hidden=!m;$('msg').textContent=m||''}
+function signIn(){ // only through a Cloudflare Tunnel, when its login has run out
+  say('Your login has run out. ');
+  $('msg').append(el('button',{textContent:'Sign in again',onclick:()=>location.reload()}));
+}
+const lost=()=>location.protocol==='https:'?"Can't reach the backstage PC. It may be off, or this phone is offline.":"Can't reach the backstage PC. Check this phone is on the same WiFi.";
 async function call(url,opt){
   const n=++seq, c=new AbortController(), k=setTimeout(()=>c.abort(),5000);
   try{
-    const r=await fetch(url,{...opt,signal:c.signal,cache:'no-store'});
+    const r=await fetch(url,{...opt,headers:{...opt?.headers,'X-Requested-With':'XMLHttpRequest'},signal:c.signal,cache:'no-store'});
+    if(r.status===401){signIn();return false}
     if(!r.ok){say(await r.text());return false}
     const j=await r.json();
     if(n>shown){shown=n;st=j;got=performance.now();say('');draw()}
     return true;
-  }catch(e){say("Can't reach the backstage PC. Check this phone is on the same WiFi.");return false}
+  }catch(e){say(lost());return false}
   finally{clearTimeout(k)}
 }
 const send=(what,body={})=>call('/api/'+what,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -253,14 +261,14 @@ $('form').onsubmit=async e=>{
 };
 
 // Load service run
-let run=[];
+let run=[], sheet=null;
 $('pick').onclick=()=>$('file').click();
 $('file').onchange=async()=>{
   const f=$('file').files[0]; $('file').value='';
   if(!f)return;
   $('pick').disabled=true; $('pick').textContent='Reading…';
   run=[];
-  try{run=await readSheet(f)}catch(e){console.warn(e)}
+  try{({items:run,sheet}=await readSheet(f))}catch(e){console.warn(e)}
   $('pick').disabled=false; $('pick').textContent='Load service run';
   $('editor').close();
   const n=run.length;
@@ -272,7 +280,7 @@ $('file').onchange=async()=>{
 };
 $('loadGo').onclick=async()=>{
   $('loadGo').disabled=true;
-  const ok=await send('load',{items:run});
+  const ok=await send('load',{items:run,sheet});
   $('loadGo').disabled=false;
   $('loadErr').hidden=ok; if(ok)$('loader').close(); else $('loadErr').textContent="Didn't load. "+$('msg').textContent;
 };

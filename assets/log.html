@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Service log</title>
+<style>
+:root{color-scheme:dark;--panel:#1c1c1c;--raise:#2e2e2e;--dim:#a6a6a6;--over:#ff8a80}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:#000;color:#fff;font:17px/1.35 Arial,Helvetica,sans-serif}
+main{max-width:640px;margin:0 auto;padding:calc(16px + env(safe-area-inset-top)) 16px calc(32px + env(safe-area-inset-bottom))}
+nav{display:flex;gap:8px;margin-bottom:20px}
+nav>*{font:inherit;color:inherit;background:var(--panel);border:0;border-radius:12px;min-height:52px;padding:0 14px;text-decoration:none;display:flex;align-items:center;cursor:pointer}
+nav select{flex:1;min-width:0}
+nav>*:focus-visible{outline:3px solid #ff0;outline-offset:2px}
+h1{font-size:24px;margin:0}h2{font-size:17px;margin:28px 0 6px}
+p{margin:4px 0;color:var(--dim)}
+table{width:100%;border-collapse:collapse;margin-top:16px;font-variant-numeric:tabular-nums}
+th{color:var(--dim);font-weight:normal;font-size:15px;text-align:right;padding:4px 0}
+td{border-top:1px solid var(--raise);padding:11px 0;text-align:right;vertical-align:top;white-space:nowrap}
+th+th,td+td{padding-left:14px}
+th:first-child,td:first-child{text-align:left;white-space:normal;overflow-wrap:anywhere}
+td small{display:block;color:var(--dim);font-size:15px}
+.over{color:var(--over)}.dim td,.dim{color:var(--dim)}tfoot td{font-weight:bold}
+ol{list-style:none;margin:0;padding:0;font-size:15px}
+li{display:flex;gap:14px;padding:7px 0;border-top:1px solid var(--raise)}
+li time{color:var(--dim);white-space:nowrap;font-variant-numeric:tabular-nums;min-width:90px}
+li span{overflow-wrap:anywhere;min-width:0}
+</style>
+</head>
+<body>
+<main>
+<nav><a href="/">Timers</a><select id="pick" aria-label="Service" hidden></select><button id="save" hidden>Save</button></nav>
+<div id="service"><p>Loading…</p></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+function el(tag,props,...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
+const late=30; // seconds over before it's worth showing in red
+const p2=n=>String(n).padStart(2,'0');
+function span(s){const n=Math.abs(s),h=Math.floor(n/3600);return (s<0?'-':'')+(h?h+':'+p2(Math.floor(n/60)%60):Math.floor(n/60))+':'+p2(n%60)}
+const signed=s=>s>0?'+'+span(s):s<0?span(s):'';
+// Times are shown as the backstage PC's clock had them, wherever this is opened.
+function clock(iso,secs){const [,h,m,s]=iso.match(/T(\d\d):(\d\d):(\d\d)/);return (h%12||12)+':'+m+(secs?':'+s:'')+(h<12?' AM':' PM')}
+function day(iso){const [y,m,d]=iso.slice(0,10).split('-');return new Date(y,m-1,d).toLocaleDateString('en-AU',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}
+
+function rows(list){
+  return list.map(g=>{
+    if(g.gap)return el('tr',{className:'dim'},el('td',{textContent:g.label}),el('td'),el('td',{textContent:span(g.took)}),el('td'));
+    const name=el('td',{},g.label,...(g.notes||[]).map(n=>el('small',{textContent:n})));
+    if(g.running)name.append(el('small',{textContent:'On screen now'}));
+    return el('tr',{},name,el('td',{textContent:g.until?'until '+g.until:span(g.planned)}),
+      el('td',{textContent:g.unknown?'not stopped':span(g.took)}),
+      el('td',{textContent:g.unknown||g.running&&g.over<0?'':signed(g.over),className:g.over>=late&&!g.unknown?'over':''}));
+  });
+}
+function table(list,total){
+  const t=el('table',{},el('thead',{},el('tr',{},...['Segment','Planned','Took','Over'].map(h=>el('th',{textContent:h,scope:'col'})))),el('tbody',{},...rows(list)));
+  const done=list.filter(g=>!g.gap&&!g.unknown&&!g.running&&!g.until);
+  if(total&&done.length>1){
+    const sum=k=>done.reduce((a,g)=>a+g[k],0), o=sum('over');
+    t.append(el('tfoot',{},el('tr',{},el('td',{textContent:'Total'}),el('td',{textContent:span(sum('planned'))}),el('td',{textContent:span(sum('took'))}),el('td',{textContent:signed(o),className:o>=late?'over':''}))));
+  }
+  return t;
+}
+function draw(s){
+  const out=[el('h1',{textContent:s.name||'Service'}),el('p',{textContent:day(s.start)+', '+clock(s.start)})];
+  if(s.running)out.push(el('p',{textContent:'Still going'}));
+  else if(s.late!=null)out.push(el('p',{textContent:Math.abs(s.late)<late?'Finished on time':'Finished '+span(Math.abs(s.late))+(s.late>0?' late':' early'),className:s.late>=late?'over':''}));
+  const main=s.segments.filter(g=>!g.before), before=s.segments.filter(g=>g.before);
+  if(main.length)out.push(table(main,true));
+  else if(!before.length)out.push(el('p',{textContent:'No segments yet.'}));
+  if(s.missed&&!s.running)out.push(el('p',{textContent:'No timer started for: '+s.missed.join(', ')}));
+  if(before.length)out.push(el('h2',{textContent:'Before the service'}),table(before));
+  if(s.lines.length)out.push(el('h2',{textContent:'What happened'}),el('ol',{},...s.lines.map(l=>el('li',{},el('time',{textContent:clock(l.t,true)}),el('span',{textContent:l.text})))));
+  $('service').replaceChildren(...out);
+}
+
+async function get(url){
+  const r=await fetch(url,{headers:{'X-Requested-With':'XMLHttpRequest'},cache:'no-store'});
+  if(r.status===401){location.reload();throw 0} // a Cloudflare login that has run out
+  if(!r.ok)throw Error(await r.text());
+  return r.json();
+}
+let timer, shown='';
+async function show(){
+  clearTimeout(timer);
+  const id=$('pick').value;
+  try{
+    const s=await get('/api/log?id='+id);
+    if(id!==$('pick').value)return;
+    const key=JSON.stringify(s);
+    if(key!==shown){shown=key;draw(s)}
+    $('save').hidden=false;
+    if(s.running)timer=setTimeout(show,5000);
+  }catch(e){
+    if(!shown)$('service').replaceChildren(el('p',{textContent:e.message||"Can't reach the backstage PC."}));
+    timer=setTimeout(show,5000);
+  }
+}
+$('pick').onchange=()=>{shown='';show()};
+$('save').onclick=()=>{ // a copy that opens anywhere, without the backstage PC
+  const html='<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Service log</title>'+document.querySelector('style').outerHTML+'<main>'+$('service').innerHTML+'</main></html>';
+  const a=el('a',{href:URL.createObjectURL(new Blob([html],{type:'text/html'})),download:'Service log '+$('pick').value.slice(0,10)+'.html'});
+  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+};
+(async function start(){
+  try{
+    const ids=await get('/api/log');
+    if(!ids.length){$('service').replaceChildren(el('p',{textContent:'Nothing logged yet. It starts with the first timer.'}));return}
+    $('pick').replaceChildren(...ids.map(id=>{
+      const [y,m,d,t]=id.split('-'), alone=ids.filter(x=>x.slice(0,10)===id.slice(0,10)).length<2;
+      return el('option',{value:id,textContent:new Date(y,m-1,d).toLocaleDateString('en-AU',{weekday:'short',day:'numeric',month:'short'})+(alone?'':', '+clock('T'+t.replace(/(..)(..)(..)/,'$1:$2:$3')))});
+    }));
+    $('pick').hidden=false; show();
+  }catch(e){$('service').replaceChildren(el('p',{textContent:e.message||"Can't reach the backstage PC."}));setTimeout(start,5000)}
+})();
+</script>
+</body>
+</html>

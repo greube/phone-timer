@@ -35,7 +35,8 @@ try:
         if OTHER:
             pick(OTHER); pg.screenshot(path=f'{OUT}/other.png')
             print(pg.inner_text('#loadTitle'))
-            for r in rows('#found li'): print('  ', r)
+            for r, i in zip(rows('#found li'), pg.evaluate('run')): print('  ', i['at'], r)
+            print(pg.evaluate('sheet'))
             sys.exit()
 
         want = [['Background Music', '10 min'], ['Song set 1', '16 min'], ['Tithes & Offering', '3 min'],
@@ -45,6 +46,8 @@ try:
         expect(pg.locator('.play')).to_have_count(1)
         pick(sheet); pg.screenshot(path=f'{OUT}/l2.png')
         assert rows('#found li') == want, rows('#found li')
+        assert pg.evaluate('sheet') == {'date': '2026-12-27', 'at': '10:00:00', 'name': 'Sunday AM (Clayton)'}, pg.evaluate('sheet')
+        assert [i['at'] for i in pg.evaluate('run')][-1] == '12:02:25'
         pg.click('#loadNo'); expect(pg.locator('.play')).to_have_count(1)
         pick(sheet); pg.click('#loadGo'); expect(pg.locator('#loader')).to_be_hidden()
         expect(pg.locator('.play')).to_have_count(10); pg.screenshot(path=f'{OUT}/l3.png')

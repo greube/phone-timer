@@ -15,6 +15,8 @@ A Windows program that lays a countdown bar over the backstage display and is co
 - At zero, go red and count over.
 - A few people control it from phones, with no PIN.
 - The phone page must be super simple and as clean as possible: a + button, a list of timers to trigger through the service, and each timer editable.
+- Keep a log of each service: what went over time, when timers were changed, and true segment times despite mis-taps and quick stops.
+- Maybe reach it from outside church through a Cloudflare Tunnel, including controlling timers.
 - Load the service run from Elvanto. There is no API access, so it reads the PDF that Elvanto prints. See `docs/load-service-run-design.md`.
 
 **Simplicity is the main requirement.** Don't add phone controls that aren't needed mid-service.
@@ -27,15 +29,18 @@ One Go program, no installer, no runtime dependencies.
 |---|---|
 | `timer.go` | Timer and saved-list logic, undo, saving to disk, choosing what the bar shows |
 | `update.go` | Finds and installs a new version from GitHub |
+| `log.go` | Records every tap, one file per service |
+| `segments.go` | Works out the segments from the taps. All the mis-tap and quick-stop rules |
 | `timing.go` | Records how long each update of the bar takes, shown at `/timing` |
 | `render.go` | Draws the bar as an image (embedded fonts) |
 | `server.go` | Serves the phone page and API |
 | `main_windows.go` | Overlay window, tray icon, screens, start with Windows |
 | `main_other.go` | Server only, for testing on Linux or Mac |
 | `assets/phone.html` | The whole phone page, no build step |
+| `assets/log.html` | The service log page |
 | `assets/runsheet.js` | Reads the service run PDF. The only file that knows its layout |
 | `assets/pdf/` | pdf.js 4.10.38, legacy build, Apache 2.0. Unmodified |
-| `timer_test.go`, `load_test.go`, `speed_test.go`, `update_test.go`, `test/` | Tests |
+| `timer_test.go`, `load_test.go`, `speed_test.go`, `update_test.go`, `log_test.go`, `segments_test.go`, `test/` | Tests |
 | `winres/`, `rsrc_windows_amd64.syso` | Icon, version info, DPI manifest |
 
 ### Behaviour to keep
@@ -57,6 +62,19 @@ One Go program, no installer, no runtime dependencies.
 - A song with a length, and the songs with length `0` after it, load as one timer: `Song set 1`, `Song set 2` and so on. A song on its own keeps its name. Songs are recognised from the Songs list at the end of the PDF, or by a key in `[ ]`.
 - Any other item with length `0` has none: it is listed, and tapping it asks for a length.
 - Loading replaces untouched timers from the last load. Timers people added or edited stay, and so does the countdown on screen.
+
+### Service log
+
+- It writes itself. Nobody taps anything extra. The page is `/log`, reached from the display setup panel.
+- `log.go` only adds lines to `%AppData%\BackstageTimer\log\`, one file per service, kept for a year. `segments.go` works out the summary each time the page opens, so better rules also improve old services.
+- "Over" compares with the run sheet, not with the changed timer. The rules and the reasons for them are in `docs/service-log-plan.md`.
+- A new service starts with the first timer after 2 hours without a tap, or after loading a run sheet with a different date or start time.
+- Going over by less than 30 seconds isn't shown in red.
+
+### Cloudflare Tunnel
+
+- The app has no PIN. A tunnel must have Cloudflare Access in front, with **Protect with Access** on. The steps are in `docs/service-log-plan.md`.
+- `needLogin` in `server.go` refuses anything that came through Cloudflare without an Access login. It only checks that the login header is there, not that it is genuine, so it is a safety net and not the lock.
 
 ### Updating and restarting
 
@@ -81,12 +99,14 @@ One Go program, no installer, no runtime dependencies.
 | Action | Body |
 |---|---|
 | `save` | `id` (empty for new), `label`, `kind` (`length` or `time`), `seconds`, `at` (`HH:MM`), `index` (-1 for the end) |
-| `load` | `items`: a list of `label` and `seconds` |
+| `load` | `items`: a list of `label`, `seconds` and `at` (`HH:MM:SS`); `sheet`: `name`, `date` and `at`, or null |
 | `start`, `delete` | `id` |
 | `move` | `id`, `by` (-1 or 1) |
 | `adjust` | `seconds` |
 | `pause`, `resume`, `clear`, `undo` | `{}` |
 | `settings` | `screen` (0 for automatic, otherwise 1-based), `height` (percent) |
+
+`GET /api/log` lists the services, newest first. With `?id=` it returns one, worked out.
 
 ### Build and test
 
@@ -98,6 +118,7 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H wi
 go build -o /tmp/srv . && python3 test/phone_test.py /tmp/srv /path/to/chrome
 python3 test/load_test.py /tmp/srv /path/to/chrome              # loading a made-up service run
 python3 test/load_test.py /tmp/srv /path/to/chrome real.pdf     # print what it reads from a real one
+python3 test/log_page_test.py /tmp/srv /path/to/chrome          # the service log page
 # How fast the bar reacts, under wine (needs python-xlib)
 test/speed_test.sh BackstageTimer.exe
 # The exe under wine (Linux, optional)
@@ -113,13 +134,11 @@ Reuben confirmed on 27 December 2026 that the bar ticks every second. Before the
 ### Not tested yet
 
 - Update and Restart on a real PC. Tested under wine with a stand-in for GitHub.
+- The service log through a real service.
+- A real Cloudflare Tunnel. Only the headers it is expected to send were tested.
 - More than one screen, display scaling, the tray menu, Start with Windows, and the Windows Firewall prompt.
 - A real phone, including picking the PDF. The page was tested in phone-sized Chrome, not iPhone Safari. The PDF reader needs a fairly recent phone browser.
 - The load feature under wine. An Elvanto plan with headings, or with names long enough to wrap: the one real PDF so far had neither.
-
-## Next: service log
-
-Planned, not built. See `docs/service-log-plan.md`.
 
 ## Dropped
 

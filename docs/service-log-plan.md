@@ -1,6 +1,6 @@
-# Service log: plan
+# Service log: design
 
-Status: proposed 27 December 2026. Not built. Waiting for Reuben's go-ahead.
+Status: approved and built 27 December 2026. Not yet used in a real service or with a real tunnel.
 
 **Why:** the team looks back at each service to see what went over time and what happened.
 **Must not:** add anything to do or tap during a service. The log writes itself.
@@ -26,7 +26,7 @@ One page per service, newest first.
     ...
 
 - **Over** always compares with the plan, not with the changed timer. Adding 5 minutes must not hide that preaching ran 6 minutes over.
-- Tap a segment to see its changes. The full list of taps is underneath, for anything the summary gets wrong.
+- Changes are shown under the segment's name. The full list of taps is underneath, for anything the summary gets wrong.
 
 ## Two layers
 
@@ -91,7 +91,7 @@ Set up in Cloudflare (Reuben):
 - In the tunnel's settings, turn on **Protect with Access**, so the backstage PC refuses anything that hasn't logged in.
 - Point the tunnel at `http://localhost:80`, or the port shown in the tray menu if it's different.
 
-Build in the app:
+Built into the app:
 
 - Refuse any request that came through Cloudflare without an Access login, with a message saying the login isn't switched on. This catches a forgotten setting. It is a safety net, not the lock: Access and the tunnel do the real checking.
 - When a login runs out, say so and offer to sign in again. Without this the phone page would wrongly blame the WiFi. Access answers 401 if requests carry `X-Requested-With: XMLHttpRequest`.
