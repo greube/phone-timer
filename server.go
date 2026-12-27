@@ -1,0 +1,165 @@
+package main
+
+import (
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"sort"
+	"time"
+)
+
+//go:embed assets/phone.html
+var phoneHTML []byte
+
+//go:embed assets/runsheet.js
+var runsheetJS []byte
+
+//go:embed assets/pdf/pdf.min.mjs
+var pdfJS []byte
+
+//go:embed assets/pdf/pdf.worker.min.mjs
+var pdfWorkerJS []byte
+
+type ScreenInfo struct {
+	W       int  `json:"w"`
+	H       int  `json:"h"`
+	Primary bool `json:"primary"`
+}
+
+func handler(s *Store, screens func() []ScreenInfo) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write(phoneHTML)
+	})
+	for path, js := range map[string][]byte{"/runsheet.js": runsheetJS, "/pdf/pdf.min.mjs": pdfJS, "/pdf/pdf.worker.min.mjs": pdfWorkerJS} {
+		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			w.Write(js)
+		})
+	}
+	state := func(w http.ResponseWriter) {
+		s.mu.Lock()
+		now := s.now()
+		_, off := now.Zone()
+		out := map[string]any{"now": now.UnixMilli(), "tz": off, "settings": s.set, "screens": screens(),
+			"cues": append([]Cue{}, s.cues...),
+			"undo": s.undo != nil && now.Before(s.undoUntil)}
+		if t := s.timer; t != nil {
+			out["timer"] = map[string]any{"cue": t.Cue, "kind": t.Kind, "label": t.Label, "paused": t.Paused,
+				"left": t.remaining(now).Milliseconds()}
+		}
+		s.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		json.NewEncoder(w).Encode(out)
+	}
+	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) { state(w) })
+	mux.HandleFunc("POST /api/{do}", func(w http.ResponseWriter, r *http.Request) {
+		// Requiring JSON stops other websites from pressing the buttons.
+		if r.Header.Get("Content-Type") != "application/json" {
+			http.Error(w, "JSON only", http.StatusUnsupportedMediaType)
+			return
+		}
+		var b struct {
+			Cue    // its seconds is also how far adjust moves
+			Index  int
+			By     int
+			Screen int
+			Height float64
+			Items  []PlanItem
+		}
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&b) != nil {
+			http.Error(w, "Bad request", 400)
+			return
+		}
+		var err error
+		switch r.PathValue("do") {
+		case "start":
+			err = s.start(b.ID)
+		case "save":
+			err = s.saveCue(b.Cue, b.Index)
+		case "load":
+			err = s.loadPlan(b.Items)
+		case "delete":
+			s.deleteCue(b.ID)
+		case "move":
+			s.moveCue(b.ID, b.By)
+		case "adjust":
+			s.adjust(b.Seconds)
+		case "pause":
+			s.pause(true)
+		case "resume":
+			s.pause(false)
+		case "clear":
+			s.clear()
+		case "undo":
+			s.restore()
+		case "settings":
+			err = s.settings(Settings{b.Screen, b.Height})
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		if err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		state(w)
+	})
+	return mux
+}
+
+func listen() (net.Listener, int, error) {
+	var err error
+	for _, p := range []int{80, 8090, 8091, 8092} {
+		var l net.Listener
+		if l, err = net.Listen("tcp4", fmt.Sprintf(":%d", p)); err == nil {
+			return l, p, nil
+		}
+	}
+	return nil, 0, err
+}
+
+// addresses lists this PC's network addresses, the one used for normal traffic first.
+func addresses(port int) (out []string) {
+	main := ""
+	if c, err := net.Dial("udp4", "8.8.8.8:80"); err == nil {
+		main = c.LocalAddr().(*net.UDPAddr).IP.String()
+		c.Close()
+	}
+	var ips []string
+	ifs, _ := net.Interfaces()
+	for _, i := range ifs {
+		if i.Flags&net.FlagUp == 0 || i.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		as, _ := i.Addrs()
+		for _, a := range as {
+			if n, ok := a.(*net.IPNet); ok && n.IP.To4() != nil && !n.IP.IsLinkLocalUnicast() {
+				ips = append(ips, n.IP.String())
+			}
+		}
+	}
+	sort.SliceStable(ips, func(i, j int) bool { return ips[i] == main && ips[j] != main })
+	if len(ips) == 0 {
+		ips = []string{"localhost"}
+	}
+	for _, ip := range ips {
+		u := "http://" + ip
+		if port != 80 {
+			u += fmt.Sprintf(":%d", port)
+		}
+		out = append(out, u)
+	}
+	return
+}
+
+func serve(l net.Listener, h http.Handler) error {
+	srv := &http.Server{Handler: h, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: time.Minute}
+	return srv.Serve(l)
+}

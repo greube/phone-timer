@@ -1,0 +1,102 @@
+# Backstage Timer: handoff
+
+A Windows program that lays a countdown bar over the backstage display and is controlled from phones on the same WiFi. Timers come from the phone, or from a service run PDF printed from Elvanto.
+
+## Start here
+
+1. Build and run the tests (below).
+2. Try it on the real backstage PC and a real phone before a service. See "Not tested yet".
+
+## What Reuben asked for
+
+- Overlay a timer on an existing backstage display: a Windows PC with a fullscreen browser window.
+- Cover only the red bar at the top. Everything below it must stay visible. `test/display.png` is his screenshot.
+- Count down a length, or to a finish time.
+- At zero, go red and count over.
+- A few people control it from phones, with no PIN.
+- The phone page must be super simple and as clean as possible: a + button, a list of timers to trigger through the service, and each timer editable.
+- Load the service run from Elvanto. There is no API access, so it reads the PDF that Elvanto prints. See `docs/load-service-run-design.md`.
+
+**Simplicity is the main requirement.** Don't add phone controls that aren't needed mid-service.
+
+## What exists
+
+One Go program, no installer, no runtime dependencies.
+
+| File | What it does |
+|---|---|
+| `timer.go` | Timer and saved-list logic, undo, saving to disk, choosing what the bar shows |
+| `render.go` | Draws the bar as an image (embedded fonts) |
+| `server.go` | Serves the phone page and API |
+| `main_windows.go` | Overlay window, tray icon, screens, start with Windows |
+| `main_other.go` | Server only, for testing on Linux or Mac |
+| `assets/phone.html` | The whole phone page, no build step |
+| `assets/runsheet.js` | Reads the service run PDF. The only file that knows its layout |
+| `assets/pdf/` | pdf.js 4.10.38, legacy build, Apache 2.0. Unmodified |
+| `timer_test.go`, `load_test.go`, `test/` | Tests |
+| `winres/`, `rsrc_windows_amd64.syso` | Icon, version info, DPI manifest |
+
+### Behaviour to keep
+
+- The bar covers the top 30% of the screen, which matches the red bar in the screenshot. Height and screen are adjustable from the phone. With two or more screens, it defaults to the second.
+- The window is always on top, click-through and never takes focus. It is hidden when no timer is set, so the original bar shows again.
+- Green while running, grey when paused, red (`#CC0000`) from zero. Overtime reads `-03:14`, matching the existing display. The green is a guess: Reuben hasn't said what colour his bar is before it goes over.
+- Finish times use the PC's clock, not the phone's. A time up to an hour ago starts in overtime; anything older means tomorrow. Finish-time timers can't be paused.
+- Tapping a timer starts it at once. Switching, clearing or deleting can be undone for 15 seconds.
+- Editing the timer that is on screen updates it live. Changing a length shifts the remaining time by the difference.
+- Taking a minute off never pushes a running countdown past zero.
+- The list, settings and running timer are saved in `%AppData%\BackstageTimer\state.json` and survive a restart. A timer more than 2 hours over is dropped on start.
+- Uses port 80, falling back to 8090, 8091, then 8092.
+
+### Loading a service run
+
+- An item is a line with a start time, a length and a name. Lengths are `16` (minutes), `1:25` or `1:05:00`.
+- The person after the last ` - ` and the song key in `[ ]` are dropped, so the bar shows a short name. A name that itself ends in ` - something` loses that part.
+- A song with a length, and the songs with length `0` after it, load as one timer: `Song set 1`, `Song set 2` and so on. A song on its own keeps its name. Songs are recognised from the Songs list at the end of the PDF, or by a key in `[ ]`.
+- Any other item with length `0` has none: it is listed, and tapping it asks for a length.
+- Loading replaces untouched timers from the last load. Timers people added or edited stay, and so does the countdown on screen.
+
+### API
+
+`GET /api/state` returns everything. Phones poll it once a second. Actions are `POST /api/{action}` with `Content-Type: application/json`; that header is required because it stops other websites from triggering actions.
+
+| Action | Body |
+|---|---|
+| `save` | `id` (empty for new), `label`, `kind` (`length` or `time`), `seconds`, `at` (`HH:MM`), `index` (-1 for the end) |
+| `load` | `items`: a list of `label` and `seconds` |
+| `start`, `delete` | `id` |
+| `move` | `id`, `by` (-1 or 1) |
+| `adjust` | `seconds` |
+| `pause`, `resume`, `clear`, `undo` | `{}` |
+| `settings` | `screen` (0 for automatic, otherwise 1-based), `height` (percent) |
+
+### Build and test
+
+```bash
+go vet . && go test .
+# Windows program (from any OS)
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H windowsgui" -o BackstageTimer.exe .
+# Phone page, end to end (Linux or Mac)
+go build -o /tmp/srv . && python3 test/phone_test.py /tmp/srv /path/to/chrome
+python3 test/load_test.py /tmp/srv /path/to/chrome              # loading a made-up service run
+python3 test/load_test.py /tmp/srv /path/to/chrome real.pdf     # print what it reads from a real one
+# The exe under wine (Linux, optional)
+test/wine_test.sh BackstageTimer.exe test/display.png
+```
+
+In PowerShell, set `$env:CGO_ENABLED=0` first and run the same `go build` without the variables in front. Quit the running copy from its tray icon before replacing the exe. Only regenerate the `.syso` (`go-winres make --arch amd64`) if the icon or version changes.
+
+### Not tested yet
+
+- A real Windows PC. It has only run under wine: overlay, timers and restart worked.
+- More than one screen, display scaling, the tray menu, Start with Windows, and the Windows Firewall prompt.
+- A real phone, including picking the PDF. The page was tested in phone-sized Chrome, not iPhone Safari. The PDF reader needs a fairly recent phone browser.
+- The load feature under wine. An Elvanto plan with headings, or with names long enough to wrap: the one real PDF so far had neither.
+
+## Dropped
+
+Using the Elvanto API (no access), and following Elvanto Live with a browser add-on.
+
+## Question for Reuben
+
+What colour is the display's bar before it goes over time? The green is a guess.

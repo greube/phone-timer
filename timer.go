@@ -1,0 +1,409 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Timer is one countdown. While running it is defined by End; while paused by Left.
+type Timer struct {
+	Cue    string        `json:"cue"`  // which saved timer started it
+	Kind   string        `json:"kind"` // "length" or "time"
+	Label  string        `json:"label"`
+	End    time.Time     `json:"end"`
+	Paused bool          `json:"paused"`
+	Left   time.Duration `json:"left"`
+}
+
+func (t Timer) remaining(now time.Time) time.Duration {
+	if t.Paused {
+		return t.Left
+	}
+	return t.End.Sub(now)
+}
+
+// Cue is one saved timer in the service list.
+type Cue struct {
+	ID      string `json:"id"`
+	Label   string `json:"label"`
+	Kind    string `json:"kind"`
+	Seconds int    `json:"seconds"`           // 0 only for a loaded item that has no length
+	Minutes int    `json:"minutes,omitempty"` // how lengths were stored before; still accepted
+	At      string `json:"at"`
+	Plan    bool   `json:"plan,omitempty"` // loaded from a service run and not edited since
+}
+
+func (c *Cue) convert() {
+	if c.Seconds == 0 {
+		c.Seconds = c.Minutes * 60
+	}
+	c.Minutes = 0
+}
+
+// PlanItem is one line of a service run.
+type PlanItem struct {
+	Label   string `json:"label"`
+	Seconds int    `json:"seconds"`
+}
+
+const maxCues = 100
+
+var errFull = errors.New("That's the most timers the list can hold")
+
+func newID() string { return fmt.Sprintf("%x", time.Now().UnixNano()) }
+
+func tidy(label string) string {
+	label = strings.Join(strings.Fields(label), " ")
+	if r := []rune(label); len(r) > 60 {
+		label = string(r[:60])
+	}
+	return label
+}
+
+type Settings struct {
+	Screen int     `json:"screen"` // 0 = automatic, otherwise 1-based
+	Height float64 `json:"height"` // percent of screen height
+}
+
+type saved struct {
+	Timer    *Timer
+	Cues     []Cue
+	Settings Settings
+}
+
+type Store struct {
+	mu            sync.Mutex
+	timer, undo   *Timer
+	undoUntil     time.Time
+	cues          []Cue
+	set           Settings
+	identifyUntil time.Time
+	addressUntil  time.Time
+	path          string
+	now           func() time.Time
+}
+
+func wall() time.Time { return time.Now().Round(0) } // wall clock, so finish times follow the PC clock
+
+func newStore(path string) *Store {
+	s := &Store{path: path, now: wall, set: Settings{Height: 30}}
+	if b, err := os.ReadFile(path); err == nil {
+		var v saved
+		if json.Unmarshal(b, &v) == nil {
+			if v.Settings.Height >= 5 && v.Settings.Height <= 60 {
+				s.set = v.Settings
+			}
+			s.cues = v.Cues
+			for i := range s.cues {
+				s.cues[i].convert()
+			}
+			// Bring a timer back after a restart, unless it finished ages ago.
+			if v.Timer != nil && v.Timer.remaining(s.now()) > -2*time.Hour {
+				s.timer = v.Timer
+			}
+		}
+	}
+	return s
+}
+
+func (s *Store) save() {
+	if s.path == "" {
+		return
+	}
+	b, _ := json.Marshal(saved{s.timer, s.cues, s.set})
+	os.MkdirAll(filepath.Dir(s.path), 0o755)
+	tmp := s.path + ".tmp"
+	if os.WriteFile(tmp, b, 0o644) == nil {
+		os.Rename(tmp, s.path)
+	}
+}
+
+// finishAt picks which 10:00 is meant: one up to an hour ago (already running over), else the next one.
+func finishAt(hhmm string, now time.Time) (time.Time, error) {
+	c, err := time.Parse("15:04", hhmm)
+	if err != nil {
+		return time.Time{}, errors.New("Pick a finish time")
+	}
+	at := func(day int) time.Time {
+		return time.Date(now.Year(), now.Month(), now.Day()+day, c.Hour(), c.Minute(), 0, 0, now.Location())
+	}
+	for d := -1; d <= 1; d++ {
+		if t := at(d); now.Sub(t) <= time.Hour {
+			return t, nil
+		}
+	}
+	return at(1), nil
+}
+
+func (s *Store) find(id string) int {
+	return slices.IndexFunc(s.cues, func(c Cue) bool { return c.ID == id })
+}
+
+// saveCue adds a timer, or updates it if the ID exists. index places a new one (-1 for the end).
+func (s *Store) saveCue(c Cue, index int) error {
+	c.Label = tidy(c.Label)
+	c.convert()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now, i := s.now(), s.find(c.ID)
+	switch c.Kind {
+	case "length":
+		noLength := c.Seconds == 0 && (c.Plan || i >= 0 && s.cues[i].Kind == "length" && s.cues[i].Seconds == 0)
+		if !noLength && (c.Seconds < 1 || c.Seconds > 36000) {
+			return errors.New("Pick a length between 1 and 600 minutes")
+		}
+		c.At = ""
+	case "time":
+		if _, err := finishAt(c.At, now); err != nil {
+			return err
+		}
+		c.Seconds = 0
+	default:
+		return errors.New("Unknown timer type")
+	}
+	if i >= 0 {
+		old := s.cues[i]
+		c.Plan = old.Plan
+		if c != old {
+			c.Plan = false
+		}
+		s.cues[i] = c
+		// If it's on screen right now, the edit shows straight away.
+		if t := s.timer; t != nil && t.Cue == c.ID {
+			t.Label = c.Label
+			if c.Kind == "time" && (old.Kind != "time" || old.At != c.At) {
+				t.End, _ = finishAt(c.At, now)
+				t.Kind, t.Paused = "time", false
+			} else if c.Kind == "length" && old.Kind == "length" {
+				d := time.Duration(c.Seconds-old.Seconds) * time.Second
+				t.End, t.Left = t.End.Add(d), t.Left+d
+			} else if c.Kind == "length" && old.Kind == "time" {
+				t.Kind, t.End = "length", now.Add(time.Duration(c.Seconds)*time.Second)
+			}
+		}
+	} else {
+		if len(s.cues) >= maxCues {
+			return errFull
+		}
+		if c.ID == "" || len(c.ID) > 40 {
+			c.ID = newID()
+		}
+		if index < 0 || index > len(s.cues) {
+			index = len(s.cues)
+		}
+		s.cues = slices.Insert(s.cues, index, c)
+	}
+	s.save()
+	return nil
+}
+
+// loadPlan puts a service run in the list, in place of whatever is left untouched from the last one.
+// The countdown on screen, and timers people added or edited, stay as they are.
+func (s *Store) loadPlan(items []PlanItem) error {
+	if len(items) == 0 {
+		return errors.New("There's nothing to load")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var keep, old []Cue
+	at := -1
+	for _, c := range s.cues {
+		if !c.Plan {
+			keep = append(keep, c)
+			continue
+		}
+		if at < 0 {
+			at = len(keep)
+		}
+		old = append(old, c)
+	}
+	if at < 0 {
+		at = len(keep)
+	}
+	if len(keep)+len(items) > maxCues {
+		return errFull
+	}
+	base := newID()
+	plan := make([]Cue, 0, len(items))
+	for i, it := range items {
+		c := Cue{ID: fmt.Sprintf("%s-%d", base, i), Label: tidy(it.Label), Kind: "length", Seconds: it.Seconds, Plan: true}
+		if c.Label == "" || c.Seconds < 0 || c.Seconds > 36000 {
+			return errors.New("Couldn't load that service run")
+		}
+		// The same item keeps its ID, so the one on screen stays marked in the list.
+		if j := slices.IndexFunc(old, func(o Cue) bool { return o.Label == c.Label }); j >= 0 {
+			c.ID = old[j].ID
+			old = slices.Delete(old, j, j+1)
+		}
+		plan = append(plan, c)
+	}
+	s.cues = slices.Insert(keep, at, plan...)
+	s.save()
+	return nil
+}
+
+func (s *Store) deleteCue(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if i := s.find(id); i >= 0 {
+		s.cues = slices.Delete(s.cues, i, i+1)
+		s.save()
+	}
+}
+
+func (s *Store) moveCue(id string, by int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := s.find(id)
+	if j := i + by; i >= 0 && j >= 0 && j < len(s.cues) {
+		s.cues[i], s.cues[j] = s.cues[j], s.cues[i]
+		s.save()
+	}
+}
+
+func (s *Store) start(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := s.find(id)
+	if i < 0 {
+		return errors.New("That timer was deleted")
+	}
+	c, now := s.cues[i], s.now()
+	if c.Kind == "length" && c.Seconds == 0 {
+		return errors.New("That one has no length yet")
+	}
+	t := &Timer{Cue: c.ID, Kind: c.Kind, Label: c.Label, End: now.Add(time.Duration(c.Seconds) * time.Second)}
+	if c.Kind == "time" {
+		var err error
+		if t.End, err = finishAt(c.At, now); err != nil {
+			return err
+		}
+	}
+	s.undo, s.undoUntil = s.timer, now.Add(15*time.Second) // a mis-tap can be taken back
+	s.timer = t
+	s.addressUntil, s.identifyUntil = time.Time{}, time.Time{}
+	s.save()
+	return nil
+}
+
+func (s *Store) adjust(sec int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.timer == nil {
+		return
+	}
+	d := time.Duration(sec) * time.Second
+	// Taking time off never jumps a live countdown straight into overtime.
+	if r := s.timer.remaining(s.now()); r > 0 && r+d < 0 {
+		d = -r
+	}
+	s.timer.End = s.timer.End.Add(d)
+	s.timer.Left += d
+	s.save()
+}
+
+func (s *Store) pause(on bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := s.timer
+	if t == nil || t.Paused == on || t.Kind == "time" {
+		return
+	}
+	if on {
+		t.Left = t.remaining(s.now())
+	} else {
+		t.End = s.now().Add(t.Left)
+	}
+	t.Paused = on
+	s.save()
+}
+
+func (s *Store) clear() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.timer != nil {
+		s.undo, s.undoUntil = s.timer, s.now().Add(15*time.Second)
+	}
+	s.timer = nil
+	s.save()
+}
+
+func (s *Store) restore() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.undo != nil && s.now().Before(s.undoUntil) {
+		s.timer, s.undo = s.undo, nil
+		s.save()
+	}
+}
+
+func (s *Store) settings(v Settings) error {
+	if v.Height < 5 || v.Height > 60 || v.Screen < 0 || v.Screen > 16 {
+		return errors.New("Out of range")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.set = v
+	s.identifyUntil = s.now().Add(5 * time.Second)
+	s.save()
+	return nil
+}
+
+func (s *Store) showAddress(d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.addressUntil = s.now().Add(d)
+}
+
+// clock matches the backstage display: 03:14 counting down, -03:14 once over.
+func clock(r time.Duration) (text string, over bool) {
+	over = r <= 0
+	n := int64((r + time.Second - 1) / time.Second)
+	if over {
+		n = int64(-r / time.Second)
+	}
+	text = fmt.Sprintf("%02d:%02d", n/60, n%60)
+	if n >= 3600 {
+		text = fmt.Sprintf("%d:%02d:%02d", n/3600, n/60%60, n%60)
+	}
+	if over && n > 0 {
+		text = "-" + text
+	}
+	return
+}
+
+// Frame is everything the bar needs to draw. A zero Mode means "show nothing".
+type Frame struct {
+	Mode  string // "", "run", "over", "paused", "address", "identify"
+	Text  string
+	Label string
+}
+
+func (s *Store) frame(address string) (Frame, Settings) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	switch {
+	case s.timer != nil:
+		txt, over := clock(s.timer.remaining(now))
+		m := "run"
+		if over {
+			m = "over"
+		} else if s.timer.Paused {
+			m = "paused"
+		}
+		return Frame{m, txt, s.timer.Label}, s.set
+	case now.Before(s.identifyUntil):
+		return Frame{"identify", "", "The timer will sit here"}, s.set
+	case now.Before(s.addressUntil):
+		return Frame{"address", address, ""}, s.set
+	}
+	return Frame{}, s.set
+}
