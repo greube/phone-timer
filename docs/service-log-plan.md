@@ -2,6 +2,8 @@
 
 Status: approved and built 27 December 2026. Not yet used in a real service or with a real tunnel.
 
+**Changed since:** the page is now the service report, with Start and Stop, coloured sections and a PDF, and it opens from the main page. `HANDOFF.md` has the current behaviour where this differs.
+
 **Why:** the team looks back at each service to see what went over time and what happened.
 **Must not:** add anything to do or tap during a service. The log writes itself.
 

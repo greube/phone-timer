@@ -19,11 +19,12 @@ const (
 
 // Current is the service being logged now.
 type Current struct {
-	ID    string    // its file name, without the ending
-	Last  time.Time // the last tap
-	Key   string    // date and start time of its run sheet
-	Sheet *Sheet    // the last run sheet loaded, maybe for the next service
-	Split bool      // a run sheet for another service was loaded, so the next start opens a new log
+	ID      string    // its file name, without the ending
+	Last    time.Time // the last tap
+	Key     string    // date and start time of its run sheet
+	Sheet   *Sheet    // the last run sheet loaded, maybe for the next service
+	Stopped bool      // somebody tapped Stop, so nothing is logged until Start or the next service
+	Split   bool      // a run sheet for another service was loaded, so the next start opens a new log
 }
 
 type logged struct {
@@ -57,6 +58,69 @@ func tidySheet(s *Sheet) *Sheet {
 
 func (s *Store) logDir() string { return filepath.Join(filepath.Dir(s.path), "log") }
 
+// finished says whether the service being logged is long over.
+func (s *Store) finished(now time.Time) bool {
+	return now.Sub(s.cur.Last) > quiet && (s.cur.Stopped || s.timer == nil || s.timer.remaining(now) < -quiet)
+}
+
+// recording is the service being logged now, or nothing. Call it with the lock held.
+func (s *Store) recording() string {
+	if s.cur.Stopped || s.finished(s.now()) {
+		return ""
+	}
+	return s.cur.ID
+}
+
+// openLog starts a new file.
+func (s *Store) openLog(now time.Time, hand bool) {
+	c := &s.cur
+	open := Tap{At: now, Do: "open", Hand: hand}
+	id := now
+	for id.Format(idForm) <= c.ID && now.Sub(c.Last) < time.Minute { // started again in the same second
+		id = id.Add(time.Second)
+	}
+	c.ID, c.Key, c.Last, c.Split, c.Stopped = id.Format(idForm), "", now, false, false
+	if c.Sheet != nil && c.Sheet.Date == now.Format(time.DateOnly) {
+		open.Sheet, c.Key = c.Sheet, c.Sheet.key()
+	}
+	s.write(open)
+	go s.dropOldLogs(now)
+}
+
+// startReport is the Start button. A timer already on screen is counted from now.
+func (s *Store) startReport() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.path == "" || s.recording() != "" {
+		return
+	}
+	now := s.now()
+	s.openLog(now, true)
+	if t := s.timer; t != nil {
+		tap := Tap{At: now, Do: "start", Cue: t.Cue, Label: t.Label, Hand: true}
+		if i := s.find(t.Cue); i >= 0 {
+			tap.Set, tap.Planned = s.cues[i].Seconds, s.cues[i].planned()
+		}
+		if t.Kind == "time" {
+			tap.Finish = t.End
+		}
+		s.write(tap)
+	}
+	s.save()
+}
+
+// stopReport is the Stop button. The timer on screen carries on.
+func (s *Store) stopReport() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.recording() == "" {
+		return
+	}
+	s.note(Tap{Do: "stop"})
+	s.cur.Stopped = true
+	s.save()
+}
+
 // note adds a tap to the log. Call it with the lock held, before save. Starting a timer opens a new
 // service when it should; anything else tapped between services isn't logged.
 func (s *Store) note(t Tap) {
@@ -66,19 +130,13 @@ func (s *Store) note(t Tap) {
 	now := s.now()
 	t.At = now
 	c := &s.cur
-	over := now.Sub(c.Last) > quiet && (s.timer == nil || s.timer.remaining(now) < -quiet)
+	over := s.finished(now)
 	if t.Do == "start" && (c.ID == "" || over || c.Split) {
-		if c.ID != "" && s.timer != nil {
+		if c.ID != "" && !c.Stopped && s.timer != nil {
 			s.write(Tap{At: now, Do: "end"})
 		}
-		open := Tap{At: now, Do: "open"}
-		c.ID, c.Key, c.Split = now.Format(idForm), "", false
-		if c.Sheet != nil && c.Sheet.Date == now.Format(time.DateOnly) {
-			open.Sheet, c.Key = c.Sheet, c.Sheet.key()
-		}
-		s.write(open)
-		go s.dropOldLogs(now)
-	} else if c.ID == "" || over {
+		s.openLog(now, false)
+	} else if c.ID == "" || over || c.Stopped {
 		return
 	}
 	c.Last = now
@@ -95,14 +153,15 @@ func (s *Store) noteSheet(sheet *Sheet) {
 	s.cur.Sheet = sheet
 	k := sheet.key()
 	if k != "" && s.cur.Key != "" && k != s.cur.Key {
-		s.cur.Split = true
+		// After Stop, trying out next week's timers mustn't start a report.
+		s.cur.Split = !s.cur.Stopped || sheet.Date == s.now().Format(time.DateOnly)
 		return
 	}
 	t := Tap{Do: "load"}
 	if sheet != nil && sheet.Date == s.now().Format(time.DateOnly) {
 		t.Sheet = sheet
 		s.cur.Split = false
-		if s.cur.ID != "" {
+		if s.cur.ID != "" && !s.cur.Stopped {
 			s.cur.Key = k
 		}
 	}
@@ -163,9 +222,12 @@ func (s *Store) serviceLog(id string) (ServiceLog, bool) {
 		return ServiceLog{}, false
 	}
 	s.mu.Lock()
-	running, now := s.timer != nil && s.cur.ID == id, s.now()
+	recording, now := s.recording() == id, s.now()
+	running := recording && s.timer != nil
 	s.mu.Unlock()
-	return workOut(taps, now, running), true
+	l := workOut(taps, now, running)
+	l.sumUp(recording)
+	return l, true
 }
 
 func (s *Store) dropOldLogs(now time.Time) {

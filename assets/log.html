@@ -4,118 +4,143 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#000000">
-<title>Service log</title>
+<title>Service report</title>
 <style>
-:root{color-scheme:dark;--panel:#1c1c1c;--raise:#2e2e2e;--dim:#a6a6a6;--over:#ff8a80}
-*{box-sizing:border-box}[hidden]{display:none!important}
+:root{color-scheme:dark;--panel:#1c1c1c;--raise:#2e2e2e;--dim:#a6a6a6}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}[hidden]{display:none!important}
 body{margin:0;background:#000;color:#fff;font:17px/1.35 Arial,Helvetica,sans-serif}
-main{max-width:640px;margin:0 auto;padding:calc(16px + env(safe-area-inset-top)) 16px calc(32px + env(safe-area-inset-bottom))}
-nav{display:flex;gap:8px;margin-bottom:20px}
-nav>*{font:inherit;color:inherit;background:var(--panel);border:0;border-radius:12px;min-height:52px;padding:0 14px;text-decoration:none;display:flex;align-items:center;cursor:pointer}
-nav select{flex:1;min-width:0}
-nav>*:focus-visible{outline:3px solid #ff0;outline-offset:2px}
-h1{font-size:24px;margin:0}h2{font-size:17px;margin:28px 0 6px}
+main{max-width:640px;margin:0 auto;padding:calc(12px + env(safe-area-inset-top)) 16px calc(32px + env(safe-area-inset-bottom))}
+nav{display:flex;gap:8px;margin-bottom:12px}
+.btn{font:inherit;color:inherit;background:var(--panel);border:0;border-radius:12px;min-height:52px;padding:0 16px;text-decoration:none;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.btn:active{filter:brightness(1.4)}.btn:disabled{opacity:.4}
+.btn:focus-visible,select:focus-visible{outline:3px solid #ff0;outline-offset:2px}
+nav .btn{flex:1}
+select{width:100%;margin-bottom:20px;justify-content:start}
+/* Each result has a colour, and always says the same in words. */
+.over{--ink:#ffb4ab;--tint:#4d1410;--mark:#ff6b5e}
+.ok{--ink:#9be8b4;--tint:#0f3a20;--mark:#35b566}
+.under{--ink:#a9d0ff;--tint:#14325a;--mark:#5aa2f5}
+.live,.change{--ink:#ffdc8a;--tint:#463300;--mark:#f0b429}
+#rec{display:flex;align-items:center;gap:12px;background:var(--panel);border-radius:12px;padding:10px 10px 10px 16px;margin-bottom:12px}
+#rec span{flex:1}
+#rec i{width:12px;height:12px;border-radius:50%;background:#666;flex:none}
+#rec.on i{background:#ff4a3d}
+#go{background:#006e32;font-weight:bold;min-width:96px}#rec.on #go{background:#c00}
+#msg{background:#5a3d00;border-radius:12px;padding:12px 14px;margin:0 0 12px}
+h1{font-size:26px;margin:0;overflow-wrap:anywhere}h2{font-size:20px;margin:32px 0 10px}
 p{margin:4px 0;color:var(--dim)}
-table{width:100%;border-collapse:collapse;margin-top:16px;font-variant-numeric:tabular-nums}
-th{color:var(--dim);font-weight:normal;font-size:15px;text-align:right;padding:4px 0}
-td{border-top:1px solid var(--raise);padding:11px 0;text-align:right;vertical-align:top;white-space:nowrap}
-th+th,td+td{padding-left:14px}
-th:first-child,td:first-child{text-align:left;white-space:normal;overflow-wrap:anywhere}
-td small{display:block;color:var(--dim);font-size:15px}
-.over{color:var(--over)}.dim td,.dim{color:var(--dim)}tfoot td{font-weight:bold}
-ol{list-style:none;margin:0;padding:0;font-size:15px}
-li{display:flex;gap:14px;padding:7px 0;border-top:1px solid var(--raise)}
-li time{color:var(--dim);white-space:nowrap;font-variant-numeric:tabular-nums;min-width:90px}
-li span{overflow-wrap:anywhere;min-width:0}
+.verdict{background:var(--tint,var(--panel));color:var(--ink,#fff);border-radius:12px;padding:14px 16px;font-size:22px;font-weight:bold;margin:14px 0 10px}
+.sums{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0}
+.sums div{background:var(--panel);border-radius:12px;padding:10px 12px;min-width:0}
+dt{color:var(--dim);font-size:15px}dd{margin:0;font-size:20px;font-weight:bold;font-variant-numeric:tabular-nums;color:var(--ink,#fff)}
+ul,ol{list-style:none;margin:0;padding:0}
+.seg{background:var(--panel);border-left:6px solid var(--mark,#666);border-radius:10px;padding:12px 12px 12px 14px;margin-bottom:8px;display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:start}
+.seg b{font-size:19px;overflow-wrap:anywhere;min-width:0}
+.tag{background:var(--tint,var(--raise));color:var(--ink,#ddd);border-radius:8px;padding:3px 10px;font-weight:bold;white-space:nowrap;font-variant-numeric:tabular-nums}
+.seg p,.seg ul{grid-column:1/-1;margin:0;font-variant-numeric:tabular-nums}
+.seg li{color:#ffdc8a;font-size:16px;margin-top:3px}
+.gap{color:var(--dim);display:flex;justify-content:space-between;padding:6px 12px 14px 20px}
+#what li{display:flex;gap:14px;padding:8px 0;border-top:1px solid var(--raise);font-size:16px}
+#what time{color:var(--dim);white-space:nowrap;font-variant-numeric:tabular-nums;min-width:96px}
+#what span{overflow-wrap:anywhere;min-width:0}
+#what .change span{color:var(--ink)}#what .ignored span{color:var(--dim)}
 </style>
 </head>
 <body>
 <main>
-<nav><a href="/">Timers</a><select id="pick" aria-label="Service" hidden></select><button id="save" hidden>Save</button></nav>
+<nav><a class="btn" href="/">Back to timers</a><a class="btn" id="pdf" download hidden>Save as PDF</a></nav>
+<div id="msg" role="alert" hidden></div>
+<div id="rec" hidden><i></i><span id="recText" role="status"></span><button class="btn" id="go"></button></div>
+<select class="btn" id="pick" aria-label="Service" hidden></select>
 <div id="service"><p>Loading…</p></div>
 </main>
 <script>
 const $=id=>document.getElementById(id);
 function el(tag,props,...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
-const late=30; // seconds over before it's worth showing in red
 const p2=n=>String(n).padStart(2,'0');
 function span(s){const n=Math.abs(s),h=Math.floor(n/3600);return (s<0?'-':'')+(h?h+':'+p2(Math.floor(n/60)%60):Math.floor(n/60))+':'+p2(n%60)}
-const signed=s=>s>0?'+'+span(s):s<0?span(s):'';
 // Times are shown as the backstage PC's clock had them, wherever this is opened.
 function clock(iso,secs){const [,h,m,s]=iso.match(/T(\d\d):(\d\d):(\d\d)/);return (h%12||12)+':'+m+(secs?':'+s:'')+(h<12?' AM':' PM')}
 function day(iso){const [y,m,d]=iso.slice(0,10).split('-');return new Date(y,m-1,d).toLocaleDateString('en-AU',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}
 
-function rows(list){
-  return list.map(g=>{
-    if(g.gap)return el('tr',{className:'dim'},el('td',{textContent:g.label}),el('td'),el('td',{textContent:span(g.took)}),el('td'));
-    const name=el('td',{},g.label,...(g.notes||[]).map(n=>el('small',{textContent:n})));
-    if(g.running)name.append(el('small',{textContent:'On screen now'}));
-    return el('tr',{},name,el('td',{textContent:g.until?'until '+g.until:span(g.planned)}),
-      el('td',{textContent:g.unknown?'not stopped':span(g.took)}),
-      el('td',{textContent:g.unknown||g.running&&g.over<0?'':signed(g.over),className:g.over>=late&&!g.unknown?'over':''}));
-  });
+function segment(g){
+  if(g.gap)return el('li',{className:'gap'},el('span',{textContent:g.label}),el('span',{textContent:span(g.took)}));
+  const facts=[clock(g.start),g.until?'planned until '+g.until:'planned '+span(g.planned)];
+  if(!g.unknown)facts.push((g.running?'so far ':'took ')+span(g.took));
+  const li=el('li',{className:'seg '+g.result},el('b',{textContent:g.label}),el('span',{className:'tag',textContent:g.says}),el('p',{textContent:facts.join(' · ')}));
+  if(g.notes)li.append(el('ul',{},...g.notes.map(n=>el('li',{textContent:n}))));
+  return li;
 }
-function table(list,total){
-  const t=el('table',{},el('thead',{},el('tr',{},...['Segment','Planned','Took','Over'].map(h=>el('th',{textContent:h,scope:'col'})))),el('tbody',{},...rows(list)));
-  const done=list.filter(g=>!g.gap&&!g.unknown&&!g.running&&!g.until);
-  if(total&&done.length>1){
-    const sum=k=>done.reduce((a,g)=>a+g[k],0), o=sum('over');
-    t.append(el('tfoot',{},el('tr',{},el('td',{textContent:'Total'}),el('td',{textContent:span(sum('planned'))}),el('td',{textContent:span(sum('took'))}),el('td',{textContent:signed(o),className:o>=late?'over':''}))));
-  }
-  return t;
-}
+const section=(title,...kids)=>el('section',{},el('h2',{textContent:title}),...kids);
 function draw(s){
   const out=[el('h1',{textContent:s.name||'Service'}),el('p',{textContent:day(s.start)+', '+clock(s.start)})];
-  if(s.running)out.push(el('p',{textContent:'Still going'}));
-  else if(s.late!=null)out.push(el('p',{textContent:Math.abs(s.late)<late?'Finished on time':'Finished '+span(Math.abs(s.late))+(s.late>0?' late':' early'),className:s.late>=late?'over':''}));
+  if(s.says)out.push(el('div',{className:'verdict '+s.result,textContent:s.says}));
+  if(s.took){
+    const r=Math.abs(s.over)<30?'ok':s.over>0?'over':'under';
+    const sum=(k,v,c='')=>el('div',{className:c},el('dt',{textContent:k}),el('dd',{textContent:v}));
+    out.push(el('dl',{className:'sums'},sum('Planned',span(s.planned)),sum('Took',span(s.took)),sum(r==='under'?'Under':'Over',r==='ok'?'On time':span(Math.abs(s.over)),r)));
+  }
   const main=s.segments.filter(g=>!g.before), before=s.segments.filter(g=>g.before);
-  if(main.length)out.push(table(main,true));
+  if(main.length)out.push(section('During the service',el('ul',{},...main.map(segment))));
   else if(!before.length)out.push(el('p',{textContent:'No segments yet.'}));
-  if(s.missed&&!s.running)out.push(el('p',{textContent:'No timer started for: '+s.missed.join(', ')}));
-  if(before.length)out.push(el('h2',{textContent:'Before the service'}),table(before));
-  if(s.lines.length)out.push(el('h2',{textContent:'What happened'}),el('ol',{},...s.lines.map(l=>el('li',{},el('time',{textContent:clock(l.t,true)}),el('span',{textContent:l.text})))));
+  if(s.missed&&!s.recording)out.push(section('No timer started',el('p',{textContent:s.missed.join(', ')})));
+  if(before.length)out.push(section('Before the service',el('ul',{},...before.map(segment))));
+  if(s.lines.length)out.push(section('What happened',el('ol',{id:'what'},...s.lines.map(l=>el('li',{className:l.kind},el('time',{textContent:clock(l.t,true)}),el('span',{textContent:l.text}))))));
   $('service').replaceChildren(...out);
 }
 
-async function get(url){
-  const r=await fetch(url,{headers:{'X-Requested-With':'XMLHttpRequest'},cache:'no-store'});
+function say(m){$('msg').hidden=!m;$('msg').textContent=m||''}
+async function get(url,opt){
+  const r=await fetch(url,{...opt,headers:{...opt?.headers,'X-Requested-With':'XMLHttpRequest'},cache:'no-store'});
   if(r.status===401){location.reload();throw 0} // a Cloudflare login that has run out
   if(!r.ok)throw Error(await r.text());
   return r.json();
 }
-let timer, shown='';
-async function show(){
-  clearTimeout(timer);
-  const id=$('pick').value;
-  try{
-    const s=await get('/api/log?id='+id);
-    if(id!==$('pick').value)return;
-    const key=JSON.stringify(s);
-    if(key!==shown){shown=key;draw(s)}
-    $('save').hidden=false;
-    if(s.running)timer=setTimeout(show,5000);
-  }catch(e){
-    if(!shown)$('service').replaceChildren(el('p',{textContent:e.message||"Can't reach the backstage PC."}));
-    timer=setTimeout(show,5000);
-  }
+function option(id,ids){
+  const [y,m,d,t]=id.split('-'), alone=ids.filter(x=>x.slice(0,10)===id.slice(0,10)).length<2;
+  return el('option',{value:id,textContent:new Date(y,m-1,d).toLocaleDateString('en-AU',{weekday:'short',day:'numeric',month:'short',year:'numeric'})+(alone?'':', '+clock('T'+t.replace(/(..)(..)(..)/,'$1:$2:$3')))});
 }
-$('pick').onchange=()=>{shown='';show()};
-$('save').onclick=()=>{ // a copy that opens anywhere, without the backstage PC
-  const html='<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Service log</title>'+document.querySelector('style').outerHTML+'<main>'+$('service').innerHTML+'</main></html>';
-  const a=el('a',{href:URL.createObjectURL(new Blob([html],{type:'text/html'})),download:'Service log '+$('pick').value.slice(0,10)+'.html'});
-  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
-};
-(async function start(){
+let timer, turn=0, list='', shown='', on='';
+async function refresh(jump){
+  clearTimeout(timer);
+  const n=++turn;
   try{
-    const ids=await get('/api/log');
-    if(!ids.length){$('service').replaceChildren(el('p',{textContent:'Nothing logged yet. It starts with the first timer.'}));return}
-    $('pick').replaceChildren(...ids.map(id=>{
-      const [y,m,d,t]=id.split('-'), alone=ids.filter(x=>x.slice(0,10)===id.slice(0,10)).length<2;
-      return el('option',{value:id,textContent:new Date(y,m-1,d).toLocaleDateString('en-AU',{weekday:'short',day:'numeric',month:'short'})+(alone?'':', '+clock('T'+t.replace(/(..)(..)(..)/,'$1:$2:$3')))});
-    }));
-    $('pick').hidden=false; show();
-  }catch(e){$('service').replaceChildren(el('p',{textContent:e.message||"Can't reach the backstage PC."}));setTimeout(start,5000)}
-})();
+    const l=await get('/api/log');
+    if(n!==turn)return;
+    on=l.recording;
+    $('rec').hidden=false; $('rec').className=on?'on':'';
+    $('recText').textContent=on?'Recording':'Not recording';
+    $('go').textContent=on?'Stop':'Start'; $('go').setAttribute('aria-label',(on?'Stop':'Start')+' the service report');
+    const key=l.ids.join();
+    if(key!==list){
+      const keep=$('pick').value, newest=$('pick').selectedIndex<=0;
+      list=key; $('pick').replaceChildren(...l.ids.map(id=>option(id,l.ids)));
+      $('pick').value=jump||newest?l.ids[0]:keep;
+    }else if(jump)$('pick').selectedIndex=0;
+    $('pick').hidden=!l.ids.length;
+    const id=$('pick').value;
+    if(!id)$('service').replaceChildren(el('p',{textContent:'No reports yet. Tap Start when the service begins.'}));
+    else{
+      const s=await get('/api/log?id='+id);
+      if(n!==turn)return;
+      const now=id+JSON.stringify(s);
+      if(now!==shown){shown=now;draw(s)}
+      $('pdf').href='/api/report.pdf?id='+id; $('pdf').hidden=false;
+    }
+    say('');
+  }catch(e){if(n!==turn)return;say(e instanceof TypeError?"Can't reach the backstage PC.":e.message)}
+  timer=setTimeout(refresh,5000);
+}
+$('pick').onchange=()=>refresh();
+$('go').onclick=async()=>{
+  const stop=!!on;
+  if(stop&&!confirm('Stop recording this service?'))return;
+  $('go').disabled=true;
+  try{await get('/api/report-'+(stop?'stop':'start'),{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});await refresh(true)}
+  catch(e){say("That didn't work. "+(e instanceof TypeError?"Can't reach the backstage PC.":e.message))}
+  $('go').disabled=false;
+};
+refresh();
 </script>
 </body>
 </html>

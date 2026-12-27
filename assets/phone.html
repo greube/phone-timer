@@ -14,9 +14,10 @@ html,body{margin:0;background:#000;color:#fff;font:18px/1.35 Arial,Helvetica,san
 main{max-width:480px;margin:0 auto;padding:calc(12px + env(safe-area-inset-top)) 16px calc(110px + env(safe-area-inset-bottom))}
 button,input{font:inherit;color:inherit}
 button{border:0;border-radius:12px;background:var(--panel);min-height:56px;padding:0 8px;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
-a.button{display:flex;align-items:center;justify-content:center;min-height:56px;border-radius:12px;background:var(--raise);color:inherit;text-decoration:none}
-button:active{filter:brightness(1.4)}
-button:focus-visible,input:focus-visible{outline:3px solid #ff0;outline-offset:2px}
+a.button{display:flex;align-items:center;justify-content:center;min-height:56px;border-radius:12px;background:var(--panel);color:inherit;text-decoration:none}
+#report{gap:10px}#report i{width:12px;height:12px;border-radius:50%;background:#ff4a3d}
+button:active,a.button:active{filter:brightness(1.4)}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #ff0;outline-offset:2px}
 svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block;margin:auto}
 
 header{display:flex;align-items:center;gap:8px;margin-bottom:12px}
@@ -89,6 +90,7 @@ button:disabled{opacity:.35}
     </div>
   </section>
   <header><h1>Timers</h1><button id="gear" aria-label="Display setup"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg></button><button id="add" aria-label="Add a timer"><svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg></button></header>
+  <a class="button" id="report" href="/log"><i hidden></i><span>Service report</span></a>
   <ul id="list"></ul>
   <p id="empty" hidden>No timers yet.<br>Tap + to add one.</p>
 </main>
@@ -136,7 +138,6 @@ button:disabled{opacity:.35}
     <div id="screenWrap" class="stack"><span class="dim">Which screen</span><div class="row" id="screens"></div></div>
     <span class="dim">Bar height, <span id="hNow"></span>% of the screen</span>
     <div class="row"><button id="hLess">Shorter</button><button id="hMore">Taller</button><button id="hReset">Reset</button></div>
-    <a class="button" href="/log">Service log</a>
     <button id="done">Done</button>
   </div>
 </dialog>
@@ -183,6 +184,7 @@ function draw(){
     }));
     $('empty').hidden=st.cues.length>0;
   }
+  $('report').firstElementChild.hidden=!st.recording; $('report').lastElementChild.textContent=st.recording?'Service report, recording':'Service report';
   const g=gone&&performance.now()<gone.until;
   $('toast').hidden=!(g||st.undo);
   $('toastText').textContent=g?'Timer deleted':t?'Timer switched':'Timer cleared';

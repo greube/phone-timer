@@ -9,13 +9,14 @@ import (
 // Tap is one thing that happened, as written in the log. Taps are only ever added.
 type Tap struct {
 	At      time.Time `json:"t"`
-	Do      string    `json:"do"` // open, start, adjust, pause, resume, clear, undo, edit, load, end
+	Do      string    `json:"do"` // open, start, adjust, pause, resume, clear, undo, edit, load, stop, end
 	Cue     string    `json:"cue,omitempty"`
 	Label   string    `json:"label,omitempty"`
 	Planned int       `json:"planned,omitempty"` // start: seconds on the run sheet, or as set if it isn't on one
 	Set     int       `json:"set,omitempty"`     // start and edit: seconds the timer was set to
 	Was     int       `json:"was,omitempty"`     // edit: seconds before
 	Finish  time.Time `json:"finish,omitzero"`   // start and edit: for timers that count to a time
+	Hand    bool      `json:"hand,omitempty"`    // open: somebody tapped Start. start: the timer was already on screen then
 	By      int       `json:"by,omitempty"`      // adjust: seconds
 	Sheet   *Sheet    `json:"sheet,omitempty"`   // open and load
 }
@@ -49,10 +50,13 @@ type Segment struct {
 	Gap     bool      `json:"gap,omitempty"`     // no timer on screen
 	Running bool      `json:"running,omitempty"` // still on screen
 	Unknown bool      `json:"unknown,omitempty"` // never stopped, so nobody knows how long it took
+	Result  string    `json:"result"`            // over, ok, under, or empty
+	Says    string    `json:"says"`              // the result in words
 }
 
 type Line struct {
 	At   time.Time `json:"t"`
+	Kind string    `json:"kind"` // start, stop, change, note, or ignored for taps that didn't count
 	Text string    `json:"text"`
 }
 
@@ -64,6 +68,12 @@ type ServiceLog struct {
 	Missed   []string  `json:"missed,omitempty"` // on the run sheet but never started
 	Late     *int      `json:"late,omitempty"`   // seconds the finish was behind the run sheet
 	Running  bool      `json:"running"`
+	Record   bool      `json:"recording"`
+	Planned  int       `json:"planned"` // totals of the segments that finished, without those before the service
+	Took     int       `json:"took"`
+	Over     int       `json:"over"`
+	Result   string    `json:"result"` // of the whole service: over, ok, under, live, or empty
+	Says     string    `json:"says"`
 	Lines    []Line    `json:"lines"`
 }
 
@@ -123,7 +133,9 @@ func called(label string) string {
 
 // readTaps turns taps into the stretches each timer was on screen, and the plain list of what happened.
 func readTaps(taps []Tap) (runs []run, lines []Line, sheet *Sheet) {
-	say := func(at time.Time, f string, a ...any) { lines = append(lines, Line{at, fmt.Sprintf(f, a...)}) }
+	say := func(at time.Time, kind, f string, a ...any) {
+		lines = append(lines, Line{at, kind, fmt.Sprintf(f, a...)})
+	}
 	cur := func() *run {
 		if n := len(runs); n > 0 && runs[n-1].open {
 			return &runs[n-1]
@@ -144,40 +156,50 @@ func readTaps(taps []Tap) (runs []run, lines []Line, sheet *Sheet) {
 			if t.Sheet != nil {
 				sheet = t.Sheet
 			}
+			if t.Hand {
+				say(t.At, "note", "Report started")
+			}
 			if t.Do == "load" {
-				say(t.At, "Service run loaded")
+				say(t.At, "note", "Service run loaded")
 			}
 		case "start":
 			stop(t.At)
-			say(t.At, "%s started", called(t.Label))
+			say(t.At, "start", "%s started", called(t.Label))
 			n := run{first: t, start: t.At, open: true, set: t.Set, line: len(lines) - 1}
 			if t.Finish.IsZero() && t.Set != t.Planned {
 				n.notes = append(n.notes, "Set to "+span(t.Set)+" before it started")
 			}
+			if t.Hand {
+				n.notes = append(n.notes, "Already on screen when the report started")
+			}
 			runs = append(runs, n)
+		case "stop":
+			stop(t.At)
+			say(t.At, "note", "Report stopped")
 		case "clear", "end":
 			if r == nil {
 				break
 			}
 			stop(t.At)
 			if t.Do == "clear" {
-				say(t.At, "%s stopped", called(r.first.Label))
+				say(t.At, "stop", "%s stopped", called(r.first.Label))
 			}
 		case "undo": // take back the last start or clear
 			n := len(runs)
 			if r != nil && n > 1 {
 				lines[r.line].Text += " (undone)"
+				lines[r.line].Kind = "ignored"
 				runs = runs[:n-1]
 				runs[n-2].open = true
 			} else if r == nil && n > 0 {
 				runs[n-1].open = true
 			}
 			if c := cur(); c != nil {
-				say(t.At, "Undo: back to %s", called(c.first.Label))
+				say(t.At, "change", "Undo: back to %s", called(c.first.Label))
 			}
 		case "pause", "resume":
 			if r != nil {
-				say(t.At, "%s %sd", called(r.first.Label), t.Do)
+				say(t.At, "change", "%s %sd", called(r.first.Label), t.Do)
 				if t.Do == "pause" {
 					r.notes = append(r.notes, "Paused at "+hm(t.At))
 				}
@@ -203,9 +225,9 @@ func readTaps(taps []Tap) (runs []run, lines []Line, sheet *Sheet) {
 			}
 			adjusted = len(lines)
 			if r.first.Finish.IsZero() {
-				say(t.At, "%s: %s (%s to %s)", called(r.first.Label), what, span(r.set), span(r.set+noted))
+				say(t.At, "change", "%s: %s (%s to %s)", called(r.first.Label), what, span(r.set), span(r.set+noted))
 			} else {
-				say(t.At, "%s: %s", called(r.first.Label), what)
+				say(t.At, "change", "%s: %s", called(r.first.Label), what)
 			}
 			r.set += noted
 			r.notes = append(r.notes, what+" at "+hm(t.At))
@@ -216,7 +238,7 @@ func readTaps(taps []Tap) (runs []run, lines []Line, sheet *Sheet) {
 			} else if t.Set != t.Was {
 				text = fmt.Sprintf("%s changed from %s to %s", called(t.Label), span(t.Was), span(t.Set))
 			}
-			say(t.At, "%s", text)
+			say(t.At, "change", "%s", text)
 			if r != nil && r.first.Cue == t.Cue {
 				r.first.Label = t.Label
 				if t.Finish.IsZero() && t.Set != t.Was {
@@ -278,6 +300,7 @@ func dropMisTaps(runs []run, lines []Line) (out []run) {
 		}
 		for _, r := range runs[from : i+1] {
 			lines[r.line].Text += why
+			lines[r.line].Kind = "ignored"
 		}
 		if strings.HasPrefix(why, " (mis") {
 			i++ // next is already part of the segment before
@@ -372,6 +395,58 @@ func workOut(taps []Tap, now time.Time, running bool) ServiceLog {
 		out.Late = &late
 	}
 	return out
+}
+
+const onTime = 30 // seconds either way that still count as on time
+
+func judge(over int) (result, says string) {
+	switch {
+	case over >= onTime:
+		return "over", span(over) + " over"
+	case over <= -onTime:
+		return "under", span(-over) + " under"
+	}
+	return "ok", "On time"
+}
+
+// sumUp adds the totals and says how each segment and the whole service went, for the page and the PDF alike.
+func (l *ServiceLog) sumUp(recording bool) {
+	l.Record = recording
+	lost := false
+	for i := range l.Segments {
+		g := &l.Segments[i]
+		switch {
+		case g.Gap:
+		case g.Unknown:
+			g.Says, lost = "Not stopped", true
+		case g.Running:
+			g.Result, g.Says = "live", "On screen now"
+			if g.Over > 0 {
+				g.Result, g.Says = "over", span(g.Over)+" over so far"
+			}
+		default:
+			g.Result, g.Says = judge(g.Over)
+			if !g.Before && g.Until == "" {
+				l.Planned += g.Planned
+				l.Took += g.Took
+				l.Over += g.Over
+			}
+		}
+	}
+	switch {
+	case recording:
+		l.Result, l.Says = "live", "Recording now"
+	case lost:
+		l.Says = "The last timer was never stopped"
+	case l.Late != nil:
+		l.Result, l.Says = judge(*l.Late)
+		l.Says = map[string]string{"over": "Finished " + span(*l.Late) + " late", "ok": "Finished on time", "under": "Finished " + span(-*l.Late) + " early"}[l.Result]
+	case l.Took > 0:
+		l.Result, l.Says = judge(l.Over)
+		if l.Result != "ok" {
+			l.Says = "Ran " + l.Says
+		}
+	}
 }
 
 func secs(d time.Duration) int { return int(d.Round(time.Second) / time.Second) }

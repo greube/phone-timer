@@ -43,7 +43,11 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 	}
 	// The list of services, or one of them worked out.
 	mux.HandleFunc("GET /api/log", func(w http.ResponseWriter, r *http.Request) {
-		var out any = append([]string{}, s.logs()...)
+		s.flush()
+		s.mu.Lock()
+		on := s.recording()
+		s.mu.Unlock()
+		var out any = map[string]any{"ids": append([]string{}, s.logs()...), "recording": on}
 		if id := r.URL.Query().Get("id"); id != "" {
 			l, ok := s.serviceLog(id)
 			if !ok {
@@ -55,6 +59,23 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		json.NewEncoder(w).Encode(out)
+	})
+	mux.HandleFunc("GET /api/report.pdf", func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		l, ok := s.serviceLog(id)
+		if !ok {
+			http.Error(w, "That service isn't in the log", 404)
+			return
+		}
+		b, err := l.pdf()
+		if err != nil {
+			http.Error(w, "Couldn't make the PDF: "+err.Error(), 500)
+			return
+		}
+		w.Header().Set("Content-Type", "application/pdf")
+		w.Header().Set("Content-Disposition", `attachment; filename="Service report `+l.Start.Format("2006-01-02 1504")+`.pdf"`)
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write(b)
 	})
 	for path, js := range map[string][]byte{"/runsheet.js": runsheetJS, "/pdf/pdf.min.mjs": pdfJS, "/pdf/pdf.worker.min.mjs": pdfWorkerJS} {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
@@ -73,8 +94,9 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 		now := s.now()
 		_, off := now.Zone()
 		out := map[string]any{"ver": s.ver, "now": now.UnixMilli(), "tz": off, "settings": s.set, "screens": screens(),
-			"cues": append([]Cue{}, s.cues...),
-			"undo": s.undo != nil && now.Before(s.undoUntil)}
+			"cues":      append([]Cue{}, s.cues...),
+			"recording": s.recording() != "",
+			"undo":      s.undo != nil && now.Before(s.undoUntil)}
 		if t := s.timer; t != nil {
 			out["timer"] = map[string]any{"cue": t.Cue, "kind": t.Kind, "label": t.Label, "paused": t.Paused,
 				"left": t.remaining(now).Milliseconds()}
@@ -138,6 +160,10 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 			s.pause(false)
 		case "clear":
 			s.clear()
+		case "report-start":
+			s.startReport()
+		case "report-stop":
+			s.stopReport()
 		case "undo":
 			s.restore()
 		case "settings":

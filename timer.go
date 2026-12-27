@@ -41,6 +41,14 @@ type Cue struct {
 	From    PlanItem `json:"from,omitzero"`  // what the service run said, kept when edited, so the log can compare
 }
 
+// planned is what the service run said, or the timer's own length if it isn't from one.
+func (c Cue) planned() int {
+	if c.From.Seconds > 0 {
+		return c.From.Seconds
+	}
+	return c.Seconds
+}
+
 func (c *Cue) convert() {
 	if c.Seconds == 0 {
 		c.Seconds = c.Minutes * 60
@@ -338,10 +346,7 @@ func (s *Store) start(id string) error {
 			return err
 		}
 	}
-	tap := Tap{Do: "start", Cue: c.ID, Label: c.Label, Set: c.Seconds, Planned: c.Seconds}
-	if c.From.Seconds > 0 {
-		tap.Planned = c.From.Seconds
-	}
+	tap := Tap{Do: "start", Cue: c.ID, Label: c.Label, Set: c.Seconds, Planned: c.planned()}
 	if c.Kind == "time" {
 		tap.Finish = t.End
 	}

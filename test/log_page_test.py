@@ -27,26 +27,29 @@ try:
         b = p.chromium.launch(executable_path=CHROME, args=['--no-sandbox', '--no-proxy-server'])
         pg = b.new_page(viewport={'width': 375, 'height': 812}, device_scale_factor=2, has_touch=True)
         errors = []; pg.on('pageerror', lambda e: errors.append(str(e)))
-        pg.goto(url); pg.wait_for_selector('#empty:visible'); pg.click('#gear'); pg.screenshot(path=f'{OUT}/g1.png')
-        pg.click('text=Service log'); expect(pg.locator('h1')).to_have_text('Sunday AM (Clayton)')
-        pg.screenshot(path=f'{OUT}/g2.png', full_page=True)
-        rows = [r.split('\t') for r in pg.locator('table').first.locator('tr').all_inner_texts()]
-        cells = {r[0].split('\n')[0]: [c.strip() for c in r[1:]] for r in rows}
-        assert cells['Song set 1'] == ['16:00', '17:20', '+1:20'], cells
-        assert cells['Welcome'] == ['3:00', '2:45', '-0:15'], cells
-        assert cells['Tithes & Offering'] == ['3:00', '3:11', '+0:11'], cells
-        assert cells['Preaching'] == ['30:00', '35:20', '+5:20'], cells
-        assert 'Finished 3:10 late' in pg.inner_text('#service'), pg.inner_text('#service')
-        assert 'No timer started for: Close Service' in pg.inner_text('#service')
-        with pg.expect_download() as d: pg.click('#save')
-        d.value.save_as(f'{OUT}/saved.html'); copy = b.new_page(); copy.goto(f'file://{OUT}/saved.html')
-        assert d.value.suggested_filename == 'Service log 2026-12-20.html' and 'Preaching' in copy.inner_text('table'), d.value.suggested_filename
+        pg.goto(url); pg.wait_for_selector('#empty:visible'); pg.screenshot(path=f'{OUT}/g1.png')
+        pg.click('#report'); expect(pg.locator('h1')).to_have_text('Sunday AM (Clayton)')
+        expect(pg.locator('#recText')).to_have_text('Not recording'); pg.screenshot(path=f'{OUT}/g2.png', full_page=True)
+        def seg(name): return pg.locator('.seg', has=pg.locator('b', has_text=name)).first
+        for name, kind, tag, facts in [('Song set 1', 'over', '1:20 over', 'planned 16:00 · took 17:20'), ('Welcome', 'ok', 'On time', 'took 2:45'),
+                ('Tithes & Offering', 'ok', 'On time', 'took 3:11'), ('Preaching', 'over', '5:20 over', 'took 35:20'), ('Altar Call', 'under', '2:30 under', 'took 2:30')]:
+            assert kind in seg(name).get_attribute('class').split(), name
+            assert tag in seg(name).inner_text() and facts in seg(name).inner_text(), seg(name).inner_text()
+        assert pg.inner_text('.verdict') == 'Finished 3:10 late' and pg.locator('h2').all_inner_texts() == ['During the service', 'No timer started', 'Before the service', 'What happened']
+        with pg.expect_download() as d: pg.click('#pdf')
+        d.value.save_as(f'{OUT}/report.pdf')
+        assert d.value.suggested_filename == 'Service report 2026-12-20 1000.pdf' and open(f'{OUT}/report.pdf', 'rb').read(5) == b'%PDF-', d.value.suggested_filename
 
-        # A live service shows itself, newest first.
-        pg.click('text=Timers'); pg.click('#add'); pg.fill('#name', '<b>Now</b>'); pg.click('#save'); pg.click('.play'); expect(pg.locator('#live')).to_be_visible()
-        pg.click('#gear'); pg.click('text=Service log'); expect(pg.locator('td').first).to_contain_text('<b>Now</b>')
-        assert 'On screen now' in pg.inner_text('table') and pg.locator('option').count() == 2
+        # Start, use a timer, stop. The page moves to the new report and names are shown as typed.
+        pg.click('#go'); expect(pg.locator('#recText')).to_have_text('Recording'); expect(pg.locator('.verdict')).to_have_text('Recording now')
+        pg.click('text=Back to timers'); expect(pg.locator('#report')).to_have_text('Service report, recording')
+        pg.click('#add'); pg.fill('#name', '<b>Now</b>'); pg.click('#save'); pg.click('.play'); expect(pg.locator('#live')).to_be_visible()
+        pg.screenshot(path=f'{OUT}/g5.png'); pg.click('#report'); expect(pg.locator('.seg b')).to_have_text('<b>Now</b>'); expect(pg.locator('.tag')).to_have_text('On screen now')
+        assert pg.locator('option').count() == 2
         pg.screenshot(path=f'{OUT}/g3.png')
+        pg.once('dialog', lambda d: d.dismiss()); pg.click('#go'); expect(pg.locator('#recText')).to_have_text('Recording')
+        pg.once('dialog', lambda d: d.accept()); pg.click('#go'); expect(pg.locator('#recText')).to_have_text('Not recording')
+        expect(pg.locator('#what')).to_contain_text('Report stopped')
 
         # A login that has run out says so, and doesn't blame the WiFi.
         pg.goto(url); expect(pg.locator('#live')).to_be_visible()
