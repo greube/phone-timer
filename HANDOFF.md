@@ -26,6 +26,7 @@ One Go program, no installer, no runtime dependencies.
 | File | What it does |
 |---|---|
 | `timer.go` | Timer and saved-list logic, undo, saving to disk, choosing what the bar shows |
+| `update.go` | Finds and installs a new version from GitHub |
 | `timing.go` | Records how long each update of the bar takes, shown at `/timing` |
 | `render.go` | Draws the bar as an image (embedded fonts) |
 | `server.go` | Serves the phone page and API |
@@ -34,7 +35,7 @@ One Go program, no installer, no runtime dependencies.
 | `assets/phone.html` | The whole phone page, no build step |
 | `assets/runsheet.js` | Reads the service run PDF. The only file that knows its layout |
 | `assets/pdf/` | pdf.js 4.10.38, legacy build, Apache 2.0. Unmodified |
-| `timer_test.go`, `load_test.go`, `speed_test.go`, `test/` | Tests |
+| `timer_test.go`, `load_test.go`, `speed_test.go`, `update_test.go`, `test/` | Tests |
 | `winres/`, `rsrc_windows_amd64.syso` | Icon, version info, DPI manifest |
 
 ### Behaviour to keep
@@ -56,6 +57,14 @@ One Go program, no installer, no runtime dependencies.
 - A song with a length, and the songs with length `0` after it, load as one timer: `Song set 1`, `Song set 2` and so on. A song on its own keeps its name. Songs are recognised from the Songs list at the end of the PDF, or by a key in `[ ]`.
 - Any other item with length `0` has none: it is listed, and tapping it asks for a length.
 - Loading replaces untouched timers from the last load. Timers people added or edited stay, and so does the countdown on screen.
+
+### Updating and restarting
+
+- The tray menu has **Update** and **Restart**. Update asks first, downloads, checks the download, swaps the exe and starts the new one. The running timer carries on.
+- New versions come from `BackstageTimer.exe` on the `download` branch. To release one, commit the new exe there. Any difference from the running exe counts as a new version.
+- The repo has to be public for this, because the PC has no GitHub login.
+- The old exe stays beside the new one as `BackstageTimer (previous).exe`. To go back, quit, then run that one.
+- Anyone who can push to the `download` branch can put a program on the backstage PC. Keep that to people you trust.
 
 ### Keeping time
 
@@ -103,9 +112,14 @@ Reuben confirmed on 27 December 2026 that the bar ticks every second. Before the
 
 ### Not tested yet
 
+- Update and Restart on a real PC. Tested under wine with a stand-in for GitHub.
 - More than one screen, display scaling, the tray menu, Start with Windows, and the Windows Firewall prompt.
 - A real phone, including picking the PDF. The page was tested in phone-sized Chrome, not iPhone Safari. The PDF reader needs a fairly recent phone browser.
 - The load feature under wine. An Elvanto plan with headings, or with names long enough to wrap: the one real PDF so far had neither.
+
+## Next: service log
+
+Planned, not built. See `docs/service-log-plan.md`.
 
 ## Dropped
 

@@ -134,8 +134,15 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 	return mux
 }
 
-func listen() (net.Listener, int, error) {
+// listen takes the first free port. After a restart it first waits for the old one to come free.
+func listen(old int) (net.Listener, int, error) {
 	var err error
+	for i := 0; old > 0 && i < 50; i++ {
+		if l, err := net.Listen("tcp4", fmt.Sprintf(":%d", old)); err == nil {
+			return l, old, nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 	for _, p := range []int{80, 8090, 8091, 8092} {
 		var l net.Listener
 		if l, err = net.Listen("tcp4", fmt.Sprintf(":%d", p)); err == nil {

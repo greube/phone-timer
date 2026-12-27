@@ -7,7 +7,7 @@ import "fmt"
 // Not a product: lets the phone page be tested away from Windows.
 func main() {
 	s := newStore("")
-	l, p, err := listen()
+	l, p, err := listen(0)
 	if err != nil {
 		panic(err)
 	}
