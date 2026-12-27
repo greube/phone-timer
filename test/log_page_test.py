@@ -51,6 +51,15 @@ try:
         pg.once('dialog', lambda d: d.accept()); pg.click('#go'); expect(pg.locator('#recText')).to_have_text('Not recording')
         expect(pg.locator('#what')).to_contain_text('Report stopped')
 
+        # What a phone uses for its home screen.
+        for page in ('/', '/log'):
+            pg.goto(url + page)
+            assert pg.get_attribute('meta[name=apple-mobile-web-app-title]', 'content') == 'EastTimers'
+            icon = pg.request.get(url + pg.get_attribute('link[rel=apple-touch-icon]', 'href')); assert icon.ok and icon.headers['content-type'] == 'image/png'
+        m = pg.request.get(url + pg.get_attribute('link[rel=manifest]', 'href')).json()
+        assert m['name'] == 'EastTimers' and all(pg.request.get(url + i['src']).ok for i in m['icons'])
+        found = b.contexts[0].new_cdp_session(pg).send('Page.getAppManifest'); assert found['data'] and not found['errors'], found
+
         # A login that has run out says so, and doesn't blame the WiFi.
         pg.goto(url); expect(pg.locator('#live')).to_be_visible()
         sent = []

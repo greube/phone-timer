@@ -1,7 +1,7 @@
 package main
 
 import (
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -26,6 +26,11 @@ var pdfJS []byte
 //go:embed assets/pdf/pdf.worker.min.mjs
 var pdfWorkerJS []byte
 
+// icons and the name for a phone's home screen. The pictures are made from assets/icon.svg.
+//
+//go:embed assets/app.webmanifest assets/icon-*.png
+var appFiles embed.FS
+
 type ScreenInfo struct {
 	W       int  `json:"w"`
 	H       int  `json:"h"`
@@ -39,6 +44,14 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-store")
 			w.Write(html)
+		})
+	}
+	for name, kind := range map[string]string{"app.webmanifest": "application/manifest+json", "icon-180.png": "image/png", "icon-192.png": "image/png", "icon-512.png": "image/png"} {
+		b, _ := appFiles.ReadFile("assets/" + name)
+		mux.HandleFunc("GET /"+name, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", kind)
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Write(b)
 		})
 	}
 	// The list of services, or one of them worked out.
@@ -188,7 +201,7 @@ func needLogin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := r.Header
 		if (h.Get("Cf-Ray") != "" || h.Get("Cf-Connecting-Ip") != "" || h.Get("Cdn-Loop") != "") && h.Get("Cf-Access-Jwt-Assertion") == "" {
-			http.Error(w, "Backstage Timer is closed to the internet until a login is set up. Turn on Cloudflare Access for this address.", http.StatusForbidden)
+			http.Error(w, "EastTimers is closed to the internet until a login is set up. Turn on Cloudflare Access for this address.", http.StatusForbidden)
 			return
 		}
 		next.ServeHTTP(w, r)

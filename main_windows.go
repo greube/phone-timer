@@ -59,7 +59,8 @@ var (
 )
 
 const (
-	appName   = "Backstage Timer"
+	appName   = "EastTimers"
+	runName   = "Backstage Timer" // the old name, kept so Start with Windows stays on
 	className = "BackstageTimerBar"
 	runKey    = `Software\Microsoft\Windows\CurrentVersion\Run`
 	wmTray    = 0x8001
@@ -356,7 +357,7 @@ func startsWithWindows() bool {
 		return false
 	}
 	defer k.Close()
-	v, _, err := k.GetStringValue(appName)
+	v, _, err := k.GetStringValue(runName)
 	return err == nil && v == startupCmd()
 }
 
@@ -367,9 +368,9 @@ func setStartsWithWindows(on bool) {
 	}
 	defer k.Close()
 	if on {
-		k.SetStringValue(appName, startupCmd())
+		k.SetStringValue(runName, startupCmd())
 	} else {
-		k.DeleteValue(appName)
+		k.DeleteValue(runName)
 	}
 }
 

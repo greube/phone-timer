@@ -1,4 +1,6 @@
-# Backstage Timer: handoff
+# EastTimers: handoff
+
+Called Backstage Timer until 27 December 2026. The exe, its data folder, the Windows startup entry and the download link keep the old name on purpose, so updates, saved timers and Start with Windows carry on working.
 
 A Windows program that lays a countdown bar over the backstage display and is controlled from phones on the same WiFi. Timers come from the phone, or from a service run PDF printed from Elvanto.
 
@@ -40,6 +42,7 @@ One Go program, no installer, no runtime dependencies.
 | `main_other.go` | Server only, for testing on Linux or Mac |
 | `assets/phone.html` | The whole phone page, no build step |
 | `assets/log.html` | The service report page |
+| `assets/icon.svg`, `icon-*.png`, `app.webmanifest` | Home screen icon and name. The PNGs, and `winres/icon.png`, are drawn from the SVG |
 | `assets/runsheet.js` | Reads the service run PDF. The only file that knows its layout |
 | `assets/pdf/` | pdf.js 4.10.38, legacy build, Apache 2.0. Unmodified |
 | `timer_test.go`, `load_test.go`, `speed_test.go`, `update_test.go`, `log_test.go`, `segments_test.go`, `report_test.go`, `test/` | Tests |
@@ -138,6 +141,7 @@ Reuben confirmed on 27 December 2026 that the bar ticks every second. Before the
 ### Not tested yet
 
 - Update and Restart on a real PC. Tested under wine with a stand-in for GitHub.
+- Adding it to a real home screen, and saving a PDF when opened from there. On Android over plain HTTP it is a shortcut that opens in the browser; full screen needs HTTPS, which a tunnel gives.
 - The service report through a real service, and saving the PDF on a real phone.
 - A real Cloudflare Tunnel. Only the headers it is expected to send were tested.
 - More than one screen, display scaling, the tray menu, Start with Windows, and the Windows Firewall prompt.
