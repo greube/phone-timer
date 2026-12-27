@@ -97,10 +97,12 @@ test/wine_test.sh BackstageTimer.exe test/display.png
 
 In PowerShell, set `$env:CGO_ENABLED=0` first and run the same `go build` without the variables in front. Quit the running copy from its tray icon before replacing the exe. Only regenerate the `.syso` (`go-winres make --arch amd64`) if the icon or version changes.
 
+### Tested on the real PC
+
+Reuben confirmed on 27 December 2026 that the bar ticks every second. Before the speed work it skipped seconds there, which never happened under wine.
+
 ### Not tested yet
 
-- A real Windows PC. The current version has only run under wine: overlay, timers and restart worked.
-- The slow bar Reuben saw on his PC. It couldn't be reproduced under wine, so the speed work covers every likely cause but isn't confirmed there.
 - More than one screen, display scaling, the tray menu, Start with Windows, and the Windows Firewall prompt.
 - A real phone, including picking the PDF. The page was tested in phone-sized Chrome, not iPhone Safari. The PDF reader needs a fairly recent phone browser.
 - The load feature under wine. An Elvanto plan with headings, or with names long enough to wrap: the one real PDF so far had neither.
