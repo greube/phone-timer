@@ -1,6 +1,6 @@
 # Elvanto on the 24/7 PC: plan
 
-Status: direction approved by Reuben on 27 December 2026. Only the test program (`elvantotest/`) is built.
+Status: direction approved by Reuben on 27 December 2026. Built: the test program (`elvantotest/`), reading Elvanto, and the service picker on the phone. Not built: the backstage PC showing the bar from the 24/7 PC.
 
 **Why:** handle many services on different days, taken from Elvanto, without loading a PDF each time. No API access.
 **Must stay:** simple. One new control on the phone page.
@@ -39,6 +39,8 @@ On Reuben's laptop, not the 24/7 PC. He signed in, and the program read the serv
 
 ## Still open
 
+- **The link between the two PCs.** Until it's built, the bar only shows on the PC that runs EastTimers.
+- Songs with their own lengths. The plan read on 29 December 2026 had four in a row, each with a length, so they load as four timers, not one song set.
 - Which services. Assumed: every Clayton service, special ones included, no other campus.
 - Whether the 24/7 PC runs Windows, stays signed in, and is on the backstage PC's network.
 - Whether plans are edited during a service.

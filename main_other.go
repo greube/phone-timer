@@ -14,6 +14,7 @@ func main() {
 		path = os.Args[1]
 	}
 	s := newStore(path)
+	defer watchElvanto(s)()
 	l, p, err := listen(0)
 	if err != nil {
 		panic(err)

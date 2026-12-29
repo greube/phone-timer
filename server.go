@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -16,6 +17,9 @@ var phoneHTML []byte
 
 //go:embed assets/log.html
 var logHTML []byte
+
+//go:embed assets/elvanto.html
+var elvantoHTML []byte
 
 //go:embed assets/runsheet.js
 var runsheetJS []byte
@@ -54,6 +58,18 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 			w.Write(b)
 		})
 	}
+	mux.HandleFunc("GET /elvanto", func(w http.ResponseWriter, r *http.Request) {
+		if !onThisPC(r) {
+			http.Error(w, "This page only opens on the PC that runs EastTimers.", http.StatusForbidden)
+			return
+		}
+		s.mu.Lock()
+		set, _ := json.Marshal(s.elvanto)
+		s.mu.Unlock()
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write(bytes.Replace(elvantoHTML, []byte("/*SET*/null"), set, 1)) // Marshal escapes < and >
+	})
 	// The list of services, or one of them worked out.
 	mux.HandleFunc("GET /api/log", func(w http.ResponseWriter, r *http.Request) {
 		s.flush()
@@ -102,16 +118,22 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		fmt.Fprint(w, s.timing.String())
 	})
-	state := func(w http.ResponseWriter) {
+	state := func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		now := s.now()
+		view := s.suggested(now) // the service to show, unless the phone has picked one
+		if q := r.URL.Query(); q.Has("service") && (q.Get("service") == "" || s.serviceByID(q.Get("service")) != nil) {
+			view = q.Get("service")
+		}
 		_, off := now.Zone()
 		undo := int64(0) // milliseconds left to undo
 		if s.undo != nil {
 			undo = max(0, s.undoUntil.Sub(now).Milliseconds())
 		}
 		out := map[string]any{"ver": s.ver, "now": now.UnixMilli(), "tz": off, "settings": s.set, "screens": screens(),
-			"cues":      append([]Cue{}, s.cues...),
+			"cues": append([]Cue{}, s.mine(view)...),
+			"view": view, "services": append([]Service{}, s.services...), "changed": s.serviceByID(view) != nil && s.serviceByID(view).Next != nil,
+			"elvanto":   s.elvantoNow,
 			"recording": s.recording() != "",
 			"undo":      undo}
 		section, done := s.sectionNow(now)
@@ -138,7 +160,7 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 				return
 			}
 		}
-		state(w)
+		state(w, r)
 	})
 	mux.HandleFunc("POST /api/{do}", func(w http.ResponseWriter, r *http.Request) {
 		// Requiring JSON stops other websites from pressing the buttons.
@@ -154,6 +176,7 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 			Height float64
 			Items  []PlanItem
 			Sheet  *Sheet
+			ElvantoSet
 		}
 		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&b) != nil {
 			http.Error(w, "Bad request", 400)
@@ -181,6 +204,14 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 			s.hide(true)
 		case "show":
 			s.hide(false)
+		case "take-plan":
+			err = s.takeNext(b.ID)
+		case "elvanto":
+			if !onThisPC(r) {
+				http.Error(w, "Set up Elvanto on the PC itself: right-click the tray icon and choose Elvanto.", http.StatusForbidden)
+				return
+			}
+			err = s.setElvanto(b.ElvantoSet)
 		case "end":
 			s.finish()
 		case "report-start":
@@ -199,7 +230,7 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 			http.Error(w, err.Error(), 400)
 			return
 		}
-		state(w)
+		state(w, r)
 	})
 	return needLogin(mux)
 }
@@ -216,6 +247,19 @@ func needLogin(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// onThisPC is whether a request comes from a browser on this PC. A tunnel also connects from here, so
+// anything that came through Cloudflare doesn't count, nor does a website that points its own name here.
+func onThisPC(r *http.Request) bool {
+	from, _, _ := net.SplitHostPort(r.RemoteAddr)
+	name := r.Host
+	if h, _, err := net.SplitHostPort(name); err == nil {
+		name = h
+	}
+	h := r.Header
+	return net.ParseIP(from).IsLoopback() && (name == "localhost" || name == "127.0.0.1") &&
+		h.Get("Cf-Ray") == "" && h.Get("Cf-Connecting-Ip") == "" && h.Get("Cdn-Loop") == "" && h.Get("X-Forwarded-For") == ""
 }
 
 // listen takes the first free port. After a restart it first waits for the old one to come free.

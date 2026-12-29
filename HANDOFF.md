@@ -2,7 +2,7 @@
 
 Called Backstage Timer until 27 December 2026. The exe, its data folder, the Windows startup entry and the download link keep the old name on purpose, so updates, saved timers and Start with Windows carry on working.
 
-A Windows program that lays a countdown bar over the backstage display and is controlled from phones on the same WiFi. Timers come from the phone, or from a service run PDF printed from Elvanto.
+A Windows program that lays a countdown bar over the backstage display and is controlled from phones on the same WiFi. Timers come from the phone, from Elvanto's own pages, or from a service run PDF printed from Elvanto.
 
 ## Start here
 
@@ -22,6 +22,7 @@ A Windows program that lays a countdown bar over the backstage display and is co
 - Maybe reach it from outside church through a Cloudflare Tunnel, including controlling timers.
 - Treat each timer as a section of the service, with two clocks: one that times the section and never stops until the next, and the countdown for people on platform. Clear but not intrusive. He picked the running order layout.
 - Load the service run from Elvanto. There is no API access, so it reads the PDF that Elvanto prints. See `docs/load-service-run-design.md`.
+- Handle many services on different days, easy to switch between, read from Elvanto by a PC that is on 24/7 and isn't the backstage one. See `docs/elvanto-hub-plan.md`.
 
 **Simplicity is the main requirement.** Don't add phone controls that aren't needed mid-service.
 
@@ -33,6 +34,11 @@ One Go program, no installer, no runtime dependencies.
 |---|---|
 | `timer.go` | Timer and saved-list logic, undo, saving to disk, choosing what the bar shows |
 | `update.go` | Finds and installs a new version from GitHub |
+| `services.go` | The services from Elvanto: each one's timers, which one phones open on, plan changes |
+| `elvanto.go` | Reads services through a signed-in Edge or Chrome window (chromedp) |
+| `assets/elvanto.js` | What to read on Elvanto's pages. The only file that knows their layout |
+| `assets/elvanto.html` | The setup page, only open to the PC itself |
+| `elvantotest/` | The test program that came first. Still timing how long a login lasts |
 | `log.go` | Records every tap, one file per service |
 | `segments.go` | Works out the sections (segments in the code) from the taps. All the mis-tap and quick-stop rules |
 | `report.go` | Draws the service report as a PDF (go-pdf/fpdf) |
@@ -46,7 +52,7 @@ One Go program, no installer, no runtime dependencies.
 | `assets/icon.svg`, `icon-*.png`, `app.webmanifest` | Home screen icon and name. The PNGs, and `winres/icon.png`, are drawn from the SVG |
 | `assets/runsheet.js` | Reads the service run PDF. The only file that knows its layout |
 | `assets/pdf/` | pdf.js 4.10.38, legacy build, Apache 2.0. Unmodified |
-| `timer_test.go`, `load_test.go`, `speed_test.go`, `update_test.go`, `log_test.go`, `segments_test.go`, `report_test.go`, `sections_test.go`, `test/` | Tests |
+| `timer_test.go`, `load_test.go`, `speed_test.go`, `update_test.go`, `log_test.go`, `segments_test.go`, `report_test.go`, `sections_test.go`, `services_test.go`, `test/` | Tests |
 | `winres/`, `rsrc_windows_amd64.syso` | Icon, version info, DPI manifest |
 
 ### Behaviour to keep
@@ -89,6 +95,18 @@ One Go program, no installer, no runtime dependencies.
 - The app has no PIN. A tunnel must have Cloudflare Access in front, with **Protect with Access** on. The steps are in `docs/service-log-plan.md`.
 - `needLogin` in `server.go` refuses anything that came through Cloudflare without an Access login. It only checks that the login header is there, not that it is genuine, so it is a safety net and not the lock.
 
+### Services from Elvanto
+
+- Set up from the tray: **Elvanto**. The page only opens on the PC itself, never on a phone or through a tunnel.
+- The person signs in, in a browser window with its own profile (`%LocalAppData%\EastTimers\elvanto`). The program never sees the password or codes. It opens the services list and the plans, and turns the list's pages. It types nothing and presses nothing else.
+- It reads the next 4 weeks at the chosen location every 15 minutes, or every 5 on the day of a service.
+- With no services, the phone page is as it was. With some, the title is the service: tap it to pick another. It opens on the one going on, or the next: from an hour before it starts until it's ended, or 4 hours after its start.
+- Each service has its own timers, and its own report. **Other timers** holds the ones that aren't from Elvanto, including a loaded PDF.
+- A plan that changes in Elvanto goes straight in until the service starts. After that phones offer **Update**. Timers people added or edited always stay.
+- When it can't read Elvanto, the last plans stay. Phones say so at once if somebody has to sign in, and after an hour for anything else.
+- Same naming as the PDF: a song followed by songs with no length becomes "Song set 1". Songs that each have a length stay separate.
+- Services are forgotten after a day. Their reports stay.
+
 ### Updating and restarting
 
 - The tray menu has **Update** and **Restart**. Update asks first, downloads, checks the download, swaps the exe and starts the new one. The running timer carries on.
@@ -107,7 +125,7 @@ One Go program, no installer, no runtime dependencies.
 
 ### API
 
-`GET /api/state` returns everything. With `?after=` and the last `ver`, it answers at the next change or after 2 seconds, so phones see changes at once. Actions are `POST /api/{action}` with `Content-Type: application/json`; that header is required because it stops other websites from triggering actions.
+`GET /api/state` returns everything. With `?after=` and the last `ver`, it answers at the next change or after 2 seconds, so phones see changes at once. `?service=` picks the service whose timers it returns; without it, the one going on or next. Actions are `POST /api/{action}` with `Content-Type: application/json`; that header is required because it stops other websites from triggering actions.
 
 | Action | Body |
 |---|---|
@@ -116,6 +134,8 @@ One Go program, no installer, no runtime dependencies.
 | `start`, `delete` | `id` |
 | `move` | `id`, `by` (-1 or 1) |
 | `adjust` | `seconds` |
+| `take-plan` | `id` of the service: accept the plan that changed after it started |
+| `elvanto` | `on`, `address`, `place`. Only from the PC itself |
 | `pause`, `resume`, `clear` (hides the countdown), `show`, `end` (ends the service), `undo`, `report-start`, `report-stop` | `{}` |
 | `settings` | `screen` (0 for automatic, otherwise 1-based), `height` (percent) |
 
@@ -133,6 +153,7 @@ python3 test/load_test.py /tmp/srv /path/to/chrome              # loading a made
 python3 test/load_test.py /tmp/srv /path/to/chrome real.pdf     # print what it reads from a real one
 python3 test/log_page_test.py /tmp/srv /path/to/chrome          # the service report page
 python3 test/section_test.py /tmp/srv /path/to/chrome           # the running order and its two clocks
+python3 test/elvanto_test.py /tmp/srv /path/to/chrome          # reading Elvanto, against a stand-in
 # How fast the bar reacts, under wine (needs python-xlib)
 test/speed_test.sh BackstageTimer.exe
 # The exe under wine (Linux, optional)
@@ -147,6 +168,8 @@ Reuben confirmed on 27 December 2026 that the bar ticks every second. Before the
 
 ### Not tested yet
 
+- Reading the real Elvanto with EastTimers. The stand-in copies the page structure noted on 29 December 2026. A plan with headings or items with no length hasn't been seen.
+- The Elvanto browser window on Windows: opening, minimising, closing on Quit and Restart, and staying signed in after a restart.
 - Update and Restart on a real PC. Tested under wine with a stand-in for GitHub, and the download alone against the real repo.
 - The running order and its two clocks on a real PC or phone. A test on 29 December 2026 was blocked, see below.
 - Adding it to a real home screen, and saving a PDF when opened from there. On Android over plain HTTP it is a shortcut that opens in the browser; full screen needs HTTPS, which a tunnel gives.

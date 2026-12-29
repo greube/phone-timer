@@ -21,6 +21,7 @@ const (
 type Current struct {
 	ID      string    // its file name, without the ending
 	Last    time.Time // the last tap
+	Service string    // the Elvanto service it is, if it is one
 	Key     string    // date and start time of its run sheet
 	Sheet   *Sheet    // the last run sheet loaded, maybe for the next service
 	Stopped bool      // somebody tapped Stop, so nothing is logged until Start or the next service
@@ -81,7 +82,7 @@ func (s *Store) openLog(now time.Time, hand bool) {
 		id = id.Add(time.Second)
 	}
 	c.ID, c.Key, c.Last, c.Split, c.Stopped, c.Ended = id.Format(idForm), "", now, false, false, false
-	s.service = nil
+	s.tapped = nil
 	if c.Sheet != nil && c.Sheet.Date == now.Format(time.DateOnly) {
 		open.Sheet, c.Key = c.Sheet, c.Sheet.key()
 	}
@@ -134,6 +135,7 @@ func (s *Store) note(t Tap) {
 		if c.ID != "" && !c.Stopped && !c.Ended && s.section != nil {
 			s.write(Tap{At: now, Do: "end"})
 		}
+		s.past = s.tapped
 		s.openLog(now, false)
 	} else if c.ID == "" || over || c.Stopped || c.Ended {
 		return
@@ -143,7 +145,7 @@ func (s *Store) note(t Tap) {
 }
 
 func (s *Store) write(t Tap) {
-	s.service = append(s.service, t)
+	s.tapped = append(s.tapped, t)
 	if s.path == "" {
 		return
 	}
@@ -153,6 +155,9 @@ func (s *Store) write(t Tap) {
 
 // noteSheet remembers a loaded run sheet. One for a different service waits for the next start.
 func (s *Store) noteSheet(sheet *Sheet) {
+	if v := s.serviceByID(s.cur.Service); v == nil || sheet.key() != v.sheet().key() {
+		s.cur.Service = ""
+	}
 	s.cur.Sheet = sheet
 	k := sheet.key()
 	if k != "" && s.cur.Key != "" && k != s.cur.Key {
@@ -233,6 +238,15 @@ func (s *Store) serviceLog(id string) (ServiceLog, bool) {
 	return l, true
 }
 
+// dropLog removes a report that was only opened by a tap somebody took back.
+func (s *Store) dropLog(id string) {
+	s.fileMu.Lock()
+	defer s.fileMu.Unlock()
+	if logID.MatchString(id) {
+		os.Remove(filepath.Join(s.logDir(), id+".jsonl"))
+	}
+}
+
 func (s *Store) dropOldLogs(now time.Time) {
 	s.fileMu.Lock()
 	defer s.fileMu.Unlock()
@@ -250,12 +264,12 @@ func (s *Store) sectionNow(now time.Time) (section map[string]any, done map[stri
 	done = map[string]map[string]string{}
 	var l ServiceLog
 	if !s.cur.Split && !s.finished(now) { // otherwise the log is about a service before this list
-		l = workOut(s.service, now, on && s.section != nil)
+		l = workOut(s.tapped, now, on && s.section != nil)
 		l.sumUp(on)
 	}
 	sec := s.section
 	if sec != nil {
-		section = map[string]any{"cue": sec.Cue, "label": sec.Label, "ms": now.Sub(sec.Start).Milliseconds(), "planned": sec.Planned, "recording": on}
+		section = map[string]any{"cue": sec.Cue, "service": sec.Service, "label": sec.Label, "ms": now.Sub(sec.Start).Milliseconds(), "planned": sec.Planned, "recording": on}
 	}
 	for _, g := range l.Segments {
 		switch {

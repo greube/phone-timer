@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+<title>Elvanto setup</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:#000;color:#fff;font:18px/1.45 Arial,Helvetica,sans-serif}
+main{max-width:560px;margin:0 auto;padding:32px 16px}
+h1{font-size:28px;margin:0 0 8px}h2{font-size:20px;margin:32px 0 8px}p{margin:0 0 16px}
+.dim{color:#a6a6a6}
+form{display:grid;gap:14px}label{display:grid;gap:6px}
+input,button{font:inherit;color:inherit;border:0;border-radius:12px;background:#2e2e2e;min-height:56px;padding:0 16px;width:100%}
+button{cursor:pointer}button:focus-visible,input:focus-visible{outline:3px solid #ff0;outline-offset:2px}
+#on{background:#006e32;font-weight:bold}
+#now{background:#1c1c1c;border-radius:12px;padding:14px 16px;margin:24px 0 0}#now.signin,#now.trouble{background:#463300;color:#ffdc8a}#now.ok{background:#0f3a20;color:#9be8b4}
+ul{list-style:none;margin:0;padding:0}li{padding:10px 0;border-bottom:1px solid #2e2e2e}
+</style>
+</head>
+<body>
+<main>
+  <h1>Elvanto</h1>
+  <p class="dim">EastTimers reads your coming services and their plans through a browser window on this PC. It only looks, and never changes anything in Elvanto.</p>
+  <form id="form" autocomplete="off">
+    <label>Your church's Elvanto address<input id="address" placeholder="yourchurch.elvanto.com.au" spellcheck="false" required></label>
+    <label>Only services at this location<input id="place" placeholder="Leave empty for all of them"></label>
+    <button id="on"></button>
+    <button type="button" id="off">Disconnect</button>
+  </form>
+  <p id="now" role="status" hidden></p>
+  <section id="list" hidden><h2>Services found</h2><ul></ul></section>
+</main>
+<script>
+const $=id=>document.getElementById(id), set=/*SET*/null;
+$('address').value=set.address; $('place').value=set.on?set.place:set.place||'Clayton';
+const send=async body=>{
+  const r=await fetch('/api/elvanto',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(!r.ok){$('now').hidden=false;$('now').className='trouble';$('now').textContent=await r.text();return}
+  set.on=body.on; show(await r.json());
+};
+$('form').onsubmit=e=>{e.preventDefault();send({on:true,address:$('address').value,place:$('place').value})};
+$('off').onclick=()=>send({on:false,address:$('address').value,place:$('place').value});
+function show(st){
+  const e=st.elvanto;
+  $('on').textContent=set.on?'Save and read again':'Connect'; $('off').hidden=!set.on;
+  $('now').hidden=!set.on; $('now').className=e.state;
+  $('now').textContent={reading:'Opening Elvanto…',ok:'Connected. Last read '+new Date(e.read).toLocaleTimeString('en-AU',{hour:'numeric',minute:'2-digit'})+'. You can minimise the Elvanto window, but leave it open.',
+    signin:'Sign in to Elvanto in the browser window that opened, including your 2FA code. Tick the box to stay signed in, if there is one. This page carries on by itself.'}[e.state]||e.says;
+  $('list').hidden=!st.services.length;
+  $('list').lastElementChild.replaceChildren(...st.services.map(v=>Object.assign(document.createElement('li'),{textContent:new Date(v.date+'T'+v.at).toLocaleString('en-AU',{weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})+'  '+v.name})));
+}
+const poll=async()=>{try{show(await (await fetch('/api/state')).json())}catch{} setTimeout(poll,2000)};
+poll();
+</script>
+</body>
+</html>

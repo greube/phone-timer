@@ -388,6 +388,7 @@ func (a *app) menu() {
 		check = 8
 	}
 	add(check, 2, "Start with Windows")
+	add(0, 6, "Elvanto")
 	add(0x800, 0, "")
 	add(0, 4, "Update")
 	add(0, 5, "Restart")
@@ -408,6 +409,8 @@ func (a *app) menu() {
 		go a.update()
 	case id == 5:
 		go a.restart()
+	case id == 6:
+		pShellExecute.Call(0, up(w16("open")), up(w16(fmt.Sprintf("http://localhost:%d/elvanto", a.port))), 0, 0, 1)
 	case id >= 100 && int(id-100) < len(urls):
 		pShellExecute.Call(0, up(w16("open")), up(w16(urls[id-100])), 0, 0, 1)
 	}
@@ -574,6 +577,7 @@ func main() {
 	}
 	keepPace()
 	go a.run()
+	closeElvanto := watchElvanto(a.store)
 	go func() {
 		for range time.Tick(10 * time.Second) {
 			a.findAddress()
@@ -584,6 +588,7 @@ func main() {
 	for {
 		r, _, _ := pGetMessage.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
 		if int32(r) <= 0 {
+			closeElvanto()
 			a.store.flush()
 			return
 		}

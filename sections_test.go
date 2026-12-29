@@ -103,8 +103,8 @@ func TestTwoPhonesTapTogether(t *testing.T) {
 	s.start("a")
 	now = now.Add(time.Second)
 	s.start("a")
-	if s.timer.remaining(now) != 299*time.Second || len(s.service) != 2 {
-		t.Error("counted twice", s.service)
+	if s.timer.remaining(now) != 299*time.Second || len(s.tapped) != 2 {
+		t.Error("counted twice", s.tapped)
 	}
 }
 
