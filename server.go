@@ -1,7 +1,7 @@
 package main
 
 import (
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -14,6 +14,9 @@ import (
 //go:embed assets/phone.html
 var phoneHTML []byte
 
+//go:embed assets/log.html
+var logHTML []byte
+
 //go:embed assets/runsheet.js
 var runsheetJS []byte
 
@@ -23,6 +26,11 @@ var pdfJS []byte
 //go:embed assets/pdf/pdf.worker.min.mjs
 var pdfWorkerJS []byte
 
+// icons and the name for a phone's home screen. The pictures are made from assets/icon.svg.
+//
+//go:embed assets/app.webmanifest assets/icon-*.png
+var appFiles embed.FS
+
 type ScreenInfo struct {
 	W       int  `json:"w"`
 	H       int  `json:"h"`
@@ -31,10 +39,56 @@ type ScreenInfo struct {
 
 func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	for path, html := range map[string][]byte{"/{$}": phoneHTML, "/log": logHTML} {
+		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			w.Write(html)
+		})
+	}
+	for name, kind := range map[string]string{"app.webmanifest": "application/manifest+json", "icon-180.png": "image/png", "icon-192.png": "image/png", "icon-512.png": "image/png"} {
+		b, _ := appFiles.ReadFile("assets/" + name)
+		mux.HandleFunc("GET /"+name, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", kind)
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Write(b)
+		})
+	}
+	// The list of services, or one of them worked out.
+	mux.HandleFunc("GET /api/log", func(w http.ResponseWriter, r *http.Request) {
+		s.flush()
+		s.mu.Lock()
+		on := s.recording()
+		s.mu.Unlock()
+		var out any = map[string]any{"ids": append([]string{}, s.logs()...), "recording": on}
+		if id := r.URL.Query().Get("id"); id != "" {
+			l, ok := s.serviceLog(id)
+			if !ok {
+				http.Error(w, "That service isn't in the log", 404)
+				return
+			}
+			out = l
+		}
+		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
-		w.Write(phoneHTML)
+		json.NewEncoder(w).Encode(out)
+	})
+	mux.HandleFunc("GET /api/report.pdf", func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		l, ok := s.serviceLog(id)
+		if !ok {
+			http.Error(w, "That service isn't in the log", 404)
+			return
+		}
+		b, err := l.pdf()
+		if err != nil {
+			http.Error(w, "Couldn't make the PDF: "+err.Error(), 500)
+			return
+		}
+		w.Header().Set("Content-Type", "application/pdf")
+		w.Header().Set("Content-Disposition", `attachment; filename="Service report `+l.Start.Format("2006-01-02 1504")+`.pdf"`)
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write(b)
 	})
 	for path, js := range map[string][]byte{"/runsheet.js": runsheetJS, "/pdf/pdf.min.mjs": pdfJS, "/pdf/pdf.worker.min.mjs": pdfWorkerJS} {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
@@ -52,11 +106,18 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 		s.mu.Lock()
 		now := s.now()
 		_, off := now.Zone()
+		undo := int64(0) // milliseconds left to undo
+		if s.undo != nil {
+			undo = max(0, s.undoUntil.Sub(now).Milliseconds())
+		}
 		out := map[string]any{"ver": s.ver, "now": now.UnixMilli(), "tz": off, "settings": s.set, "screens": screens(),
-			"cues": append([]Cue{}, s.cues...),
-			"undo": s.undo != nil && now.Before(s.undoUntil)}
+			"cues":      append([]Cue{}, s.cues...),
+			"recording": s.recording() != "",
+			"undo":      undo}
+		section, done := s.sectionNow(now)
+		out["section"], out["done"] = section, done
 		if t := s.timer; t != nil {
-			out["timer"] = map[string]any{"cue": t.Cue, "kind": t.Kind, "label": t.Label, "paused": t.Paused,
+			out["timer"] = map[string]any{"cue": t.Cue, "kind": t.Kind, "label": t.Label, "paused": t.Paused, "hidden": t.Hidden,
 				"left": t.remaining(now).Milliseconds()}
 		}
 		s.mu.Unlock()
@@ -92,6 +153,7 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 			Screen int
 			Height float64
 			Items  []PlanItem
+			Sheet  *Sheet
 		}
 		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&b) != nil {
 			http.Error(w, "Bad request", 400)
@@ -104,7 +166,7 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 		case "save":
 			err = s.saveCue(b.Cue, b.Index)
 		case "load":
-			err = s.loadPlan(b.Items)
+			err = s.loadPlan(b.Items, b.Sheet)
 		case "delete":
 			s.deleteCue(b.ID)
 		case "move":
@@ -116,7 +178,15 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 		case "resume":
 			s.pause(false)
 		case "clear":
-			s.clear()
+			s.hide(true)
+		case "show":
+			s.hide(false)
+		case "end":
+			s.finish()
+		case "report-start":
+			s.startReport()
+		case "report-stop":
+			s.stopReport()
 		case "undo":
 			s.restore()
 		case "settings":
@@ -131,11 +201,32 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 		}
 		state(w)
 	})
-	return mux
+	return needLogin(mux)
 }
 
-func listen() (net.Listener, int, error) {
+// needLogin turns away anything that came through a Cloudflare Tunnel without a Cloudflare Access login,
+// because there is no PIN here. It catches a forgotten setting. It doesn't check the login itself:
+// Access and the tunnel's "Protect with Access" setting do that.
+func needLogin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := r.Header
+		if (h.Get("Cf-Ray") != "" || h.Get("Cf-Connecting-Ip") != "" || h.Get("Cdn-Loop") != "") && h.Get("Cf-Access-Jwt-Assertion") == "" {
+			http.Error(w, "EastTimers is closed to the internet until a login is set up. Turn on Cloudflare Access for this address.", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// listen takes the first free port. After a restart it first waits for the old one to come free.
+func listen(old int) (net.Listener, int, error) {
 	var err error
+	for i := 0; old > 0 && i < 50; i++ {
+		if l, err := net.Listen("tcp4", fmt.Sprintf(":%d", old)); err == nil {
+			return l, old, nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 	for _, p := range []int{80, 8090, 8091, 8092} {
 		var l net.Listener
 		if l, err = net.Listen("tcp4", fmt.Sprintf(":%d", p)); err == nil {

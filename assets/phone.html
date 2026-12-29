@@ -4,46 +4,65 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>Backstage Timer</title>
+<meta name="apple-mobile-web-app-title" content="EastTimers">
+<link rel="manifest" href="/app.webmanifest" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+<title>EastTimers</title>
 <style>
 :root{color-scheme:dark;--panel:#1c1c1c;--raise:#2e2e2e;--dim:#a6a6a6;--go:#006e32;--over:#c00}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
 html,body{margin:0;background:#000;color:#fff;font:18px/1.35 Arial,Helvetica,sans-serif}
-main{max-width:480px;margin:0 auto;padding:calc(12px + env(safe-area-inset-top)) 16px calc(110px + env(safe-area-inset-bottom))}
+main{max-width:480px;margin:0 auto;padding:calc(12px + env(safe-area-inset-top)) 16px calc(180px + env(safe-area-inset-bottom))}
 button,input{font:inherit;color:inherit}
 button{border:0;border-radius:12px;background:var(--panel);min-height:56px;padding:0 8px;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
-button:active{filter:brightness(1.4)}
-button:focus-visible,input:focus-visible{outline:3px solid #ff0;outline-offset:2px}
+a.button{display:flex;align-items:center;justify-content:center;min-height:56px;border-radius:12px;background:var(--panel);color:inherit;text-decoration:none}
+#report{gap:10px}#report i{width:12px;height:12px;border-radius:50%;background:#ff4a3d}
+button:active,a.button:active{filter:brightness(1.4)}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #ff0;outline-offset:2px}
 svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block;margin:auto}
 
 header{display:flex;align-items:center;gap:8px;margin-bottom:12px}
 h1{font-size:26px;margin:0;flex:1}
 #gear{background:none;color:var(--dim);width:52px}
 
-#live{position:sticky;top:0;z-index:1;margin:0 -16px 8px;padding:calc(8px + env(safe-area-inset-top)) 16px 12px;background:#000}
-#bar{border-radius:12px;padding:18px 12px;text-align:center;background:var(--go)}
-#bar.over{background:var(--over)}#bar.paused{background:#464646}
-#bar b{display:block;font-size:min(22vw,100px);line-height:1;font-variant-numeric:tabular-nums}
-#bar.long b{font-size:min(17vw,80px)}
-#bar span{display:block;font-size:22px;margin-top:8px;overflow-wrap:anywhere}
-#bar span:empty{display:none}
+#live{flex:1;min-width:0;background:var(--panel);border-radius:14px;padding:6px 12px 12px;margin:4px 0}
+#bar{border-radius:10px;padding:14px 10px;text-align:center;background:var(--go)}
+#bar.over{background:var(--over)}#bar.paused{background:#464646}#bar.off{background:#000;color:var(--dim)}#bar.off b{font-size:30px}
+#bar b{display:block;font-size:min(18vw,84px);line-height:1;font-variant-numeric:tabular-nums}
+#bar.long b{font-size:min(14vw,66px)}
+#bar span{display:block;font-size:16px;margin-top:6px}
 .row{display:flex;gap:8px}.row>*{flex:1;min-width:0}
-#live .row{margin-top:8px}
+#live .row{margin-top:8px}#live .row{gap:6px}#live .row button,#show,#setLen{background:var(--raise)}#live .row button{font-size:16px;padding:0;white-space:nowrap}#show,#setLen{width:100%;margin-top:8px}
+#now{display:flex;align-items:center;gap:8px}#label{flex:1;min-width:0;font-size:22px;line-height:1.2;font-weight:bold;overflow-wrap:anywhere}
+#sec{display:block;font-variant-numeric:tabular-nums;margin:0 0 8px}#penNow{min-height:44px}
+.late{color:#ffb4ab}
+#track{height:5px;border-radius:3px;background:#ffffff38;overflow:hidden;margin-bottom:12px}#track i{display:block;height:100%;background:#fff}#track.late i{background:#ff6b5e}
 
-#list{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:10px}
-#list li{display:flex;background:var(--panel);border-radius:12px;overflow:hidden}
-#list li.on{box-shadow:inset 0 0 0 3px #fff}
-.play{flex:1;min-width:0;min-height:80px;text-align:left;padding:12px 4px 12px 18px;border-radius:12px;background:none}
-.play b{display:block;font-size:22px;overflow-wrap:anywhere}
-.play span{color:var(--dim)}
-.edit{width:64px;background:none;color:var(--dim)}
+#list{list-style:none;margin:8px 0 0;padding:0}
+#list li{display:flex;position:relative;padding-left:24px} /* a line down the left, with a dot for each section */
+#list li::before{content:"";position:absolute;left:6px;top:0;bottom:0;width:3px;background:#3a3a3a}
+#list li::after{content:"";position:absolute;left:1px;top:25px;width:13px;height:13px;border-radius:50%;background:#5a5a5a}
+#list li:first-child::before{top:30px}#list li:last-child::before{bottom:auto;height:30px}#list li:only-child::before{display:none}
+#list li.done::after{background:#a6a6a6}#list li.on::after{background:#fff}#list li.on.rec::after{background:#ff4a3d}
+.play{flex:1;min-width:0;min-height:62px;display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;padding:8px 4px;background:none}
+.play b{font-size:20px;min-width:0;overflow-wrap:anywhere}
+.play span{flex:none;color:var(--dim)}
+.done b{color:var(--dim)}.done .over{color:#ffb4ab}.done .ok{color:#9be8b4}.done .under{color:#a9d0ff}
+.edit{width:48px;padding:0;background:none;color:var(--dim)}
+#live .edit{margin-right:-8px}
+#end{display:block;margin:18px auto 0;padding:0 20px;background:none;color:var(--dim)}
+#foot{position:fixed;left:0;right:0;bottom:0;padding:24px 16px calc(14px + env(safe-area-inset-bottom));background:linear-gradient(#0000,#000 24px);pointer-events:none}
+#next{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;max-width:448px;min-height:72px;margin:auto;padding:8px 18px;background:#fff;color:#000;font-size:20px;text-align:left;pointer-events:auto}
+#next b,#toastText{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#next span{flex:none}
 #empty{text-align:center;color:var(--dim);margin:22vh 0 0}
 
 #add{width:60px;height:60px;padding:0;border-radius:50%;background:#fff;color:#000}
 #add svg{width:32px;height:32px}
-#toast{position:fixed;left:16px;right:16px;margin:auto;bottom:calc(28px + env(safe-area-inset-bottom));max-width:448px;display:flex;align-items:center;justify-content:space-between;background:var(--raise);border-radius:12px;padding-left:16px}
+#toast{position:fixed;left:16px;right:16px;margin:auto;bottom:calc(98px + env(safe-area-inset-bottom));max-width:448px;display:flex;align-items:center;justify-content:space-between;background:var(--raise);border-radius:12px;padding-left:16px}
 #toast button{background:none;color:#ff0;font-weight:bold;padding:0 18px}
 #msg{background:#5a3d00;border-radius:12px;padding:12px 14px;margin-bottom:10px}
 
@@ -78,19 +97,29 @@ button:disabled{opacity:.35}
 <body>
 <main>
   <div id="msg" role="alert" hidden></div>
-  <section id="live" hidden>
-    <div id="bar"><b id="clock"></b><span id="label"></span></div>
-    <div class="row">
+  <header><h1>Timers</h1><button id="gear" aria-label="Display setup"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg></button><button id="add" aria-label="Add a timer"><svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg></button></header>
+  <a class="button" id="report" href="/log"><i hidden></i><span>Service report</span></a>
+  <ul id="list"></ul>
+  <button id="end" hidden>End service</button>
+  <p id="empty" hidden>No timers yet.<br>Tap + to add one.</p>
+</main>
+<div id="foot" hidden><button id="next"><b></b><span></span></button></div>
+<div id="spare" hidden>
+  <section id="live" aria-label="Section going on now">
+    <div id="now"><span id="label"></span><button class="edit" id="penNow"></button></div>
+    <span id="sec"></span>
+    <div id="track"><i></i></div>
+    <div id="bar"><b id="clock"></b><span id="note"></span></div>
+    <div class="row" id="ctl">
       <button data-add="-60">−1 min</button>
       <button data-add="60">+1 min</button>
       <button id="pause">Pause</button>
       <button id="clear">Clear</button>
     </div>
+    <button id="show">Show on stage again</button>
+    <button id="setLen">Add a countdown</button>
   </section>
-  <header><h1>Timers</h1><button id="gear" aria-label="Display setup"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg></button><button id="add" aria-label="Add a timer"><svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg></button></header>
-  <ul id="list"></ul>
-  <p id="empty" hidden>No timers yet.<br>Tap + to add one.</p>
-</main>
+</div>
 <div id="toast" role="status" hidden><span id="toastText"></span><button id="undo">Undo</button></div>
 
 <dialog id="editor" aria-labelledby="title">
@@ -156,34 +185,57 @@ function when(c){
 }
 function el(tag,props,...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
 const PEN='<svg viewBox="0 0 24 24"><path d="M4 20l1-4L16.500 4.500a2.100 2.100 0 0 1 3 3L8 19z"/></svg>';
-let listKey='', screenKey='';
+let listKey='', screenKey='', at;
+const span=ms=>{const s=Math.floor(ms/1000),p=x=>String(x).padStart(2,'0');return s>=3600?Math.floor(s/3600)+':'+p(Math.floor(s/60)%60)+':'+p(s%60):Math.floor(s/60)+':'+p(s%60)};
+const go=c=>{gone=null;send('start',{id:c.id})};
 function draw(){
   if(!st)return;
-  const t=st.timer;
-  $('live').hidden=!t;
-  if(t){
-    const [txt,over]=clock(t.paused?t.left:t.left-(performance.now()-got));
-    $('clock').textContent=txt; $('label').textContent=t.label;
-    $('bar').className=(over?'over':t.paused?'paused':'')+(txt.length>6?' long':'');
-    $('pause').hidden=t.kind==='time'; $('pause').textContent=t.paused?'Resume':'Pause';
+  const t=st.timer, sec=st.section, on=t&&!t.hidden, here=sec?st.cues.findIndex(c=>c.id===sec.cue):-1;
+  if(sec){
+    // The section clock: only moving on stops it.
+    const took=sec.ms+performance.now()-got, plan=sec.planned*1000, late=plan>0&&took-plan>=30000;
+    $('label').textContent=sec.label||'Timer';
+    $('sec').textContent=!plan?span(took):took-plan>=1000?span(took)+', '+span(took-plan)+' over':span(took)+' of '+span(plan);
+    $('sec').className=$('track').className=late?'late':'';
+    $('track').hidden=!plan; if(plan)$('track').firstElementChild.style.width=Math.min(100,took/plan*100)+'%';
+    // The countdown on stage.
+    const [txt,over]=on?clock(t.paused?t.left:t.left-(performance.now()-got)):['Stage clear'];
+    $('clock').textContent=txt; $('note').textContent=!t?'This section has no countdown':!on?'The section is still being timed':t.paused?'Stage countdown, paused':'Stage countdown';
+    $('bar').className=(!on?'off':over?'over':t.paused?'paused':'')+(on&&txt.length>6?' long':'');
+    $('ctl').hidden=!on; $('show').hidden=!t||on; $('setLen').hidden=!!t||here<0; $('penNow').hidden=here<0;
+    if(t){$('pause').hidden=t.kind==='time'; $('pause').textContent=t.paused?'Resume':'Pause'}
   }
-  const key=JSON.stringify([st.cues,t&&t.cue]);
+  const key=JSON.stringify([st.cues,sec&&sec.cue,sec&&sec.recording,st.done]);
   if(key!==listKey){ // rebuild only on change, so taps are never lost
     listKey=key;
-    $('list').replaceChildren(...st.cues.map(c=>{
-      const name=c.label||when(c);
-      const play=el('button',{className:'play',onclick:()=>{if(c.kind==='length'&&!c.seconds)return edit(c);gone=null;send('start',{id:c.id})}},el('b',{textContent:name}));
-      if(c.label)play.append(el('span',{textContent:when(c)}));
-      play.setAttribute('aria-label',(c.kind==='length'&&!c.seconds?'Set a length for ':'Start ')+name);
+    const now=()=>el('li',{className:'on'+(sec.recording?' rec':'')},$('live'));
+    const rows=st.cues.map(c=>{
+      if(sec&&c.id===sec.cue)return now();
+      const name=c.label||when(c), was=st.done[c.id];
+      const play=el('button',{className:'play',onclick:()=>go(c)},el('b',{textContent:name}));
+      if(was||c.label)play.append(el('span',{textContent:was?was.says:when(c),className:was?was.result:''}));
+      play.setAttribute('aria-label',(was?'Go back to ':'Start ')+name+(was?', '+was.says:''));
       const pen=el('button',{className:'edit',innerHTML:PEN,onclick:()=>edit(c)});
       pen.setAttribute('aria-label','Edit '+name);
-      return el('li',{className:t&&t.cue===c.id?'on':''},play,pen);
-    }));
-    $('empty').hidden=st.cues.length>0;
+      return el('li',{className:was?'done':''},play,pen);
+    });
+    if(!sec)$('spare').append($('live')); else if(here<0)rows.unshift(now()); // its timer was deleted
+    $('list').replaceChildren(...rows);
+    $('empty').hidden=rows.length>0;
+    const next=sec?st.cues[here+1]:Object.keys(st.done).length?null:st.cues[0];
+    $('foot').hidden=!next&&!sec; $('end').hidden=!sec||!next;
+    $('next').firstElementChild.textContent=next?(sec?'Next: ':'Start: ')+(next.label||when(next)):'End service';
+    $('next').lastElementChild.textContent=next&&next.label?when(next):'';
+    $('next').onclick=()=>next?go(next):send('end');
+    if(at!==(sec&&sec.cue)){ // keep what's going on now in view, with the one before it above
+      if(sec)scrollTo({top:$('live').getBoundingClientRect().top+scrollY-80,behavior:at!==undefined&&!matchMedia('(prefers-reduced-motion:reduce)').matches?'smooth':'auto'});
+      at=sec&&sec.cue;
+    }
   }
+  $('report').firstElementChild.hidden=!st.recording; $('report').lastElementChild.textContent=st.recording?'Service report, recording':'Service report';
   const g=gone&&performance.now()<gone.until;
-  $('toast').hidden=!(g||st.undo);
-  $('toastText').textContent=g?'Timer deleted':t?'Timer switched':'Timer cleared';
+  $('toast').hidden=!(g||st.undo>performance.now()-got);
+  $('toastText').textContent=g?'Timer deleted':sec?'Moved to '+(sec.label||'Timer'):'Service ended';
 
   const s=st.settings, n=st.screens.length, cur=s.screen>=1&&s.screen<=n?s.screen:Math.min(2,n);
   $('hNow').textContent=s.height; $('screenWrap').hidden=n<2;
@@ -197,15 +249,21 @@ function draw(){
 }
 
 function say(m){$('msg').hidden=!m;$('msg').textContent=m||''}
+function signIn(){ // only through a Cloudflare Tunnel, when its login has run out
+  say('Your login has run out. ');
+  $('msg').append(el('button',{textContent:'Sign in again',onclick:()=>location.reload()}));
+}
+const lost=()=>location.protocol==='https:'?"Can't reach the backstage PC. It may be off, or this phone is offline.":"Can't reach the backstage PC. Check this phone is on the same WiFi.";
 async function call(url,opt){
   const n=++seq, c=new AbortController(), k=setTimeout(()=>c.abort(),5000);
   try{
-    const r=await fetch(url,{...opt,signal:c.signal,cache:'no-store'});
+    const r=await fetch(url,{...opt,headers:{...opt?.headers,'X-Requested-With':'XMLHttpRequest'},signal:c.signal,cache:'no-store'});
+    if(r.status===401){signIn();return false}
     if(!r.ok){say(await r.text());return false}
     const j=await r.json();
     if(n>shown){shown=n;st=j;got=performance.now();say('');draw()}
     return true;
-  }catch(e){say("Can't reach the backstage PC. Check this phone is on the same WiFi.");return false}
+  }catch(e){say(lost());return false}
   finally{clearTimeout(k)}
 }
 const send=(what,body={})=>call('/api/'+what,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -253,14 +311,14 @@ $('form').onsubmit=async e=>{
 };
 
 // Load service run
-let run=[];
+let run=[], sheet=null;
 $('pick').onclick=()=>$('file').click();
 $('file').onchange=async()=>{
   const f=$('file').files[0]; $('file').value='';
   if(!f)return;
   $('pick').disabled=true; $('pick').textContent='Reading…';
   run=[];
-  try{run=await readSheet(f)}catch(e){console.warn(e)}
+  try{({items:run,sheet}=await readSheet(f))}catch(e){console.warn(e)}
   $('pick').disabled=false; $('pick').textContent='Load service run';
   $('editor').close();
   const n=run.length;
@@ -272,7 +330,7 @@ $('file').onchange=async()=>{
 };
 $('loadGo').onclick=async()=>{
   $('loadGo').disabled=true;
-  const ok=await send('load',{items:run});
+  const ok=await send('load',{items:run,sheet});
   $('loadGo').disabled=false;
   $('loadErr').hidden=ok; if(ok)$('loader').close(); else $('loadErr').textContent="Didn't load. "+$('msg').textContent;
 };
@@ -283,7 +341,7 @@ $('up').onclick=()=>move(-1); $('down').onclick=()=>move(1);
 $('del').onclick=async()=>{
   const index=st.cues.findIndex(c=>c.id===ed.id), cue=st.cues[index];
   $('editor').close();
-  if(cue&&await send('delete',{id:cue.id})){gone={cue,index,until:performance.now()+15000};draw()}
+  if(cue&&await send('delete',{id:cue.id})){gone={cue,index,until:performance.now()+5000};draw()}
 };
 for(const d of document.querySelectorAll('dialog'))d.addEventListener('click',e=>{
   const r=d.getBoundingClientRect(); if(e.target===d&&e.clientY<r.top)d.close(); // tap outside to cancel
@@ -294,7 +352,10 @@ $('undo').onclick=()=>{
   else send('undo');
 };
 $('pause').onclick=()=>send(st.timer&&st.timer.paused?'resume':'pause');
-$('clear').onclick=()=>{gone=null;send('clear')};
+$('clear').onclick=()=>send('clear'); $('show').onclick=()=>send('show');
+$('end').onclick=()=>{gone=null;send('end')};
+const editNow=()=>edit(st.cues.find(c=>c.id===st.section.cue));
+$('penNow').innerHTML=PEN; $('penNow').setAttribute('aria-label','Edit this section'); $('penNow').onclick=$('setLen').onclick=editNow;
 document.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>send('adjust',{seconds:+b.dataset.add}));
 $('gear').onclick=()=>$('setup').showModal(); $('done').onclick=()=>$('setup').close();
 const height=h=>send('settings',{screen:st.settings.screen,height:Math.min(60,Math.max(5,h))});

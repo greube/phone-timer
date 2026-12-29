@@ -20,7 +20,7 @@ func names(s *Store) string {
 
 func load(t *testing.T, s *Store, items ...PlanItem) {
 	t.Helper()
-	if err := s.loadPlan(items); err != nil {
+	if err := s.loadPlan(items, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -30,14 +30,15 @@ func TestLoadPlan(t *testing.T) {
 	s := newStore("")
 	s.now = func() time.Time { return now }
 	s.saveCue(Cue{ID: "mine", Kind: "length", Seconds: 60, Label: "Mine"}, -1)
-	load(t, s, PlanItem{" Welcome  all ", 270}, PlanItem{"Worship", 1200}, PlanItem{"Message", 2100}, PlanItem{"Pray", 0})
+	load(t, s, PlanItem{Label: " Welcome  all ", Seconds: 270}, PlanItem{Label: "Worship", Seconds: 1200}, PlanItem{Label: "Message", Seconds: 2100}, PlanItem{Label: "Pray", Seconds: 0})
 	s.saveCue(Cue{ID: "last", Kind: "length", Seconds: 60, Label: "Last"}, -1)
 	if names(s) != "Mine,Welcome all,Worship,Message,Pray,Last" || s.cues[1].Seconds != 270 {
 		t.Fatal(s.cues)
 	}
-	if s.start(s.cues[4].ID) == nil || s.timer != nil {
-		t.Error("started an item with no length")
+	if s.start(s.cues[4].ID) != nil || s.timer != nil || s.section.Label != "Pray" {
+		t.Error("an item with no length should start its section and leave the stage empty")
 	}
+	s.finish()
 
 	// Saving without a change isn't an edit; a new length is.
 	w := s.cues[2]
@@ -50,7 +51,7 @@ func TestLoadPlan(t *testing.T) {
 	s.start(w.ID)
 	now = now.Add(time.Minute)
 
-	load(t, s, PlanItem{"Intro", 30}, PlanItem{"Worship", 900}, PlanItem{"Message", 1800})
+	load(t, s, PlanItem{Label: "Intro", Seconds: 30}, PlanItem{Label: "Worship", Seconds: 900}, PlanItem{Label: "Message", Seconds: 1800})
 	if names(s) != "Mine,Intro,Worship,Message,Message,Last" {
 		t.Fatal(names(s))
 	}
@@ -65,23 +66,23 @@ func TestLoadPlan(t *testing.T) {
 	}
 
 	before := names(s)
-	for _, bad := range [][]PlanItem{nil, {{"", 60}}, {{"x", -1}}, {{"x", 36001}}, make([]PlanItem, 101)} {
-		if s.loadPlan(bad) == nil || names(s) != before {
+	for _, bad := range [][]PlanItem{nil, {{Label: "", Seconds: 60}}, {{Label: "x", Seconds: -1}}, {{Label: "x", Seconds: 36001}}, make([]PlanItem, 101)} {
+		if s.loadPlan(bad, nil) == nil || names(s) != before {
 			t.Error("bad plan accepted", bad)
 		}
 	}
 	many := make([]PlanItem, 98) // plus Mine, the edited Message and Last is 101
 	for i := range many {
-		many[i] = PlanItem{"x", 60}
+		many[i] = PlanItem{Label: "x", Seconds: 60}
 	}
-	if s.loadPlan(many) == nil || names(s) != before {
+	if s.loadPlan(many, nil) == nil || names(s) != before {
 		t.Error("list overfilled")
 	}
 }
 
 func TestNoLength(t *testing.T) {
 	s := newStore("")
-	load(t, s, PlanItem{"Pray", 0})
+	load(t, s, PlanItem{Label: "Pray", Seconds: 0})
 	c := s.cues[0]
 	if s.saveCue(Cue{ID: c.ID, Kind: "length", Label: "Prayer"}, -1) != nil {
 		t.Error("could not rename")

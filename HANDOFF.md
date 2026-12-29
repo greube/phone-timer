@@ -1,4 +1,6 @@
-# Backstage Timer: handoff
+# EastTimers: handoff
+
+Called Backstage Timer until 27 December 2026. The exe, its data folder, the Windows startup entry and the download link keep the old name on purpose, so updates, saved timers and Start with Windows carry on working.
 
 A Windows program that lays a countdown bar over the backstage display and is controlled from phones on the same WiFi. Timers come from the phone, or from a service run PDF printed from Elvanto.
 
@@ -15,6 +17,10 @@ A Windows program that lays a countdown bar over the backstage display and is co
 - At zero, go red and count over.
 - A few people control it from phones, with no PIN.
 - The phone page must be super simple and as clean as possible: a + button, a list of timers to trigger through the service, and each timer editable.
+- Keep a log of each service: what went over time, when timers were changed, and true segment times despite mis-taps and quick stops.
+- A service report that is easy to read, in colour-coded sections, opened from the main phone page, with Start and Stop buttons and saved as a PDF.
+- Maybe reach it from outside church through a Cloudflare Tunnel, including controlling timers.
+- Treat each timer as a section of the service, with two clocks: one that times the section and never stops until the next, and the countdown for people on platform. Clear but not intrusive. He picked the running order layout.
 - Load the service run from Elvanto. There is no API access, so it reads the PDF that Elvanto prints. See `docs/load-service-run-design.md`.
 
 **Simplicity is the main requirement.** Don't add phone controls that aren't needed mid-service.
@@ -26,15 +32,21 @@ One Go program, no installer, no runtime dependencies.
 | File | What it does |
 |---|---|
 | `timer.go` | Timer and saved-list logic, undo, saving to disk, choosing what the bar shows |
+| `update.go` | Finds and installs a new version from GitHub |
+| `log.go` | Records every tap, one file per service |
+| `segments.go` | Works out the sections (segments in the code) from the taps. All the mis-tap and quick-stop rules |
+| `report.go` | Draws the service report as a PDF (go-pdf/fpdf) |
 | `timing.go` | Records how long each update of the bar takes, shown at `/timing` |
 | `render.go` | Draws the bar as an image (embedded fonts) |
 | `server.go` | Serves the phone page and API |
 | `main_windows.go` | Overlay window, tray icon, screens, start with Windows |
 | `main_other.go` | Server only, for testing on Linux or Mac |
 | `assets/phone.html` | The whole phone page, no build step |
+| `assets/log.html` | The service report page |
+| `assets/icon.svg`, `icon-*.png`, `app.webmanifest` | Home screen icon and name. The PNGs, and `winres/icon.png`, are drawn from the SVG |
 | `assets/runsheet.js` | Reads the service run PDF. The only file that knows its layout |
 | `assets/pdf/` | pdf.js 4.10.38, legacy build, Apache 2.0. Unmodified |
-| `timer_test.go`, `load_test.go`, `speed_test.go`, `test/` | Tests |
+| `timer_test.go`, `load_test.go`, `speed_test.go`, `update_test.go`, `log_test.go`, `segments_test.go`, `report_test.go`, `sections_test.go`, `test/` | Tests |
 | `winres/`, `rsrc_windows_amd64.syso` | Icon, version info, DPI manifest |
 
 ### Behaviour to keep
@@ -43,7 +55,12 @@ One Go program, no installer, no runtime dependencies.
 - The window is always on top, click-through and never takes focus. It is hidden when no timer is set, so the original bar shows again.
 - Green while running, grey when paused, red (`#CC0000`) from zero. Overtime reads `-03:14`, matching the existing display. The green is a guess: Reuben hasn't said what colour his bar is before it goes over.
 - Finish times use the PC's clock, not the phone's. A time up to an hour ago starts in overtime; anything older means tomorrow. Finish-time timers can't be paused.
-- Tapping a timer starts it at once. Switching, clearing or deleting can be undone for 15 seconds.
+- **Two clocks.** Tapping a timer starts a section: its section clock counts up and its countdown goes on stage. Pause, Clear, −1 and +1 only touch the stage. Only starting another section, or **End service**, stops the section clock.
+- The phone's list is the running order. The section going on now opens up in place, finished ones show how they went, and the button at the bottom moves on. `sectionNow` in `log.go` works these out with the report's own rules, so the phone and the report always agree.
+- A timer with no length starts its section and leaves the stage empty.
+- Clear hides the countdown, which carries on out of sight until **Show on stage again**.
+- After End service, the next tap opens a new report.
+- Moving on, ending or deleting can be undone for 5 seconds. Undo gives the time back to both clocks.
 - Editing the timer that is on screen updates it live. Changing a length shifts the remaining time by the difference.
 - Taking a minute off never pushes a running countdown past zero.
 - The list, settings and running timer are saved in `%AppData%\BackstageTimer\state.json` and survive a restart. A timer more than 2 hours over is dropped on start.
@@ -54,8 +71,31 @@ One Go program, no installer, no runtime dependencies.
 - An item is a line with a start time, a length and a name. Lengths are `16` (minutes), `1:25` or `1:05:00`.
 - The person after the last ` - ` and the song key in `[ ]` are dropped, so the bar shows a short name. A name that itself ends in ` - something` loses that part.
 - A song with a length, and the songs with length `0` after it, load as one timer: `Song set 1`, `Song set 2` and so on. A song on its own keeps its name. Songs are recognised from the Songs list at the end of the PDF, or by a key in `[ ]`.
-- Any other item with length `0` has none: it is listed, and tapping it asks for a length.
+- Any other item with length `0` has none: it is listed, and can still be started or given one.
 - Loading replaces untouched timers from the last load. Timers people added or edited stay, and so does the countdown on screen.
+
+### Service report
+
+- The page is `/log`, opened with the **Service report** button on the main phone page. It has **Start**, **Stop** and **Save as PDF**.
+- Start opens a new report. A section already going is counted from then. Stop ends the report and leaves the section and the stage alone; after it, nothing is recorded until someone taps Start.
+- If nobody taps Start, the first timer starts the report. That holds after a Stop too, once 2 hours have passed or a run sheet for another service that day is loaded. Without this, one forgotten tap would lose a service.
+- Red is over, green on time (within 30 seconds), blue under, amber a change or still running. The words always say the same as the colour. `sumUp` in `segments.go` decides, for the page and the PDF alike.
+- `log.go` only adds lines to `%AppData%\BackstageTimer\log\`, one file per service, kept for a year. `segments.go` works out the summary each time the page opens, so better rules also improve old services.
+- "Over" compares with the run sheet, not with the changed timer. The rules and the reasons for them are in `docs/service-log-plan.md`.
+- A new service starts with the first timer after 2 hours without a tap, or after loading a run sheet with a different date or start time.
+
+### Cloudflare Tunnel
+
+- The app has no PIN. A tunnel must have Cloudflare Access in front, with **Protect with Access** on. The steps are in `docs/service-log-plan.md`.
+- `needLogin` in `server.go` refuses anything that came through Cloudflare without an Access login. It only checks that the login header is there, not that it is genuine, so it is a safety net and not the lock.
+
+### Updating and restarting
+
+- The tray menu has **Update** and **Restart**. Update asks first, downloads, checks the download, swaps the exe and starts the new one. The running timer carries on.
+- New versions come from `BackstageTimer.exe` on the `download` branch. To release one, commit the new exe there. Any difference from the running exe counts as a new version.
+- The repo has to be public for this, because the PC has no GitHub login.
+- The old exe stays beside the new one as `BackstageTimer (previous).exe`. To go back, quit, then run that one.
+- Anyone who can push to the `download` branch can put a program on the backstage PC. Keep that to people you trust.
 
 ### Keeping time
 
@@ -72,12 +112,14 @@ One Go program, no installer, no runtime dependencies.
 | Action | Body |
 |---|---|
 | `save` | `id` (empty for new), `label`, `kind` (`length` or `time`), `seconds`, `at` (`HH:MM`), `index` (-1 for the end) |
-| `load` | `items`: a list of `label` and `seconds` |
+| `load` | `items`: a list of `label`, `seconds` and `at` (`HH:MM:SS`); `sheet`: `name`, `date` and `at`, or null |
 | `start`, `delete` | `id` |
 | `move` | `id`, `by` (-1 or 1) |
 | `adjust` | `seconds` |
-| `pause`, `resume`, `clear`, `undo` | `{}` |
+| `pause`, `resume`, `clear` (hides the countdown), `show`, `end` (ends the service), `undo`, `report-start`, `report-stop` | `{}` |
 | `settings` | `screen` (0 for automatic, otherwise 1-based), `height` (percent) |
+
+`GET /api/log` returns `ids`, newest first, and `recording`, the one being recorded or empty. With `?id=` it returns one, worked out. `GET /api/report.pdf?id=` returns it as a PDF.
 
 ### Build and test
 
@@ -89,6 +131,8 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H wi
 go build -o /tmp/srv . && python3 test/phone_test.py /tmp/srv /path/to/chrome
 python3 test/load_test.py /tmp/srv /path/to/chrome              # loading a made-up service run
 python3 test/load_test.py /tmp/srv /path/to/chrome real.pdf     # print what it reads from a real one
+python3 test/log_page_test.py /tmp/srv /path/to/chrome          # the service report page
+python3 test/section_test.py /tmp/srv /path/to/chrome           # the running order and its two clocks
 # How fast the bar reacts, under wine (needs python-xlib)
 test/speed_test.sh BackstageTimer.exe
 # The exe under wine (Linux, optional)
@@ -103,6 +147,10 @@ Reuben confirmed on 27 December 2026 that the bar ticks every second. Before the
 
 ### Not tested yet
 
+- Update and Restart on a real PC. Tested under wine with a stand-in for GitHub.
+- Adding it to a real home screen, and saving a PDF when opened from there. On Android over plain HTTP it is a shortcut that opens in the browser; full screen needs HTTPS, which a tunnel gives.
+- The service report through a real service, and saving the PDF on a real phone.
+- A real Cloudflare Tunnel. Only the headers it is expected to send were tested.
 - More than one screen, display scaling, the tray menu, Start with Windows, and the Windows Firewall prompt.
 - A real phone, including picking the PDF. The page was tested in phone-sized Chrome, not iPhone Safari. The PDF reader needs a fairly recent phone browser.
 - The load feature under wine. An Elvanto plan with headings, or with names long enough to wrap: the one real PDF so far had neither.

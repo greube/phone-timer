@@ -2,12 +2,19 @@
 
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"os"
+)
 
 // Not a product: lets the phone page be tested away from Windows.
 func main() {
-	s := newStore("")
-	l, p, err := listen()
+	path := "" // give one to keep the list and the service log
+	if len(os.Args) > 1 {
+		path = os.Args[1]
+	}
+	s := newStore(path)
+	l, p, err := listen(0)
 	if err != nil {
 		panic(err)
 	}

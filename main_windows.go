@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"image"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -57,12 +59,15 @@ var (
 )
 
 const (
-	appName   = "Backstage Timer"
+	appName   = "EastTimers"
+	runName   = "Backstage Timer" // the old name, kept so Start with Windows stays on
 	className = "BackstageTimerBar"
 	runKey    = `Software\Microsoft\Windows\CurrentVersion\Run`
 	wmTray    = 0x8001
 	wmAddress = 0x8002
 	wmFrame   = 0x8003
+	wmQuit    = 0x8004
+	wmUpdate  = 0x8005
 )
 
 type rect struct{ L, T, R, B int32 }
@@ -126,13 +131,15 @@ type picture struct {
 }
 
 type app struct {
-	store   *Store
-	port    int
-	hwnd    uintptr
-	icon    uintptr
-	taskbar uintptr
-	next    atomic.Pointer[picture]
-	addr    atomic.Pointer[string]
+	store    *Store
+	port     int
+	hwnd     uintptr
+	icon     uintptr
+	taskbar  uintptr
+	next     atomic.Pointer[picture]
+	updating atomic.Bool
+	exe      string // where this program is, noted before an update moves it
+	addr     atomic.Pointer[string]
 	// Only for the window thread:
 	shown        *picture
 	raised       time.Time
@@ -350,7 +357,7 @@ func startsWithWindows() bool {
 		return false
 	}
 	defer k.Close()
-	v, _, err := k.GetStringValue(appName)
+	v, _, err := k.GetStringValue(runName)
 	return err == nil && v == startupCmd()
 }
 
@@ -361,9 +368,9 @@ func setStartsWithWindows(on bool) {
 	}
 	defer k.Close()
 	if on {
-		k.SetStringValue(appName, startupCmd())
+		k.SetStringValue(runName, startupCmd())
 	} else {
-		k.DeleteValue(appName)
+		k.DeleteValue(runName)
 	}
 }
 
@@ -381,6 +388,9 @@ func (a *app) menu() {
 		check = 8
 	}
 	add(check, 2, "Start with Windows")
+	add(0x800, 0, "")
+	add(0, 4, "Update")
+	add(0, 5, "Restart")
 	add(0, 3, "Quit")
 	var p point
 	pGetCursor.Call(uintptr(unsafe.Pointer(&p)))
@@ -393,11 +403,74 @@ func (a *app) menu() {
 	case id == 2:
 		setStartsWithWindows(check == 0)
 	case id == 3:
-		a.tray(2)
-		pPostQuit.Call(0)
+		a.quit()
+	case id == 4:
+		go a.update()
+	case id == 5:
+		go a.restart()
 	case id >= 100 && int(id-100) < len(urls):
 		pShellExecute.Call(0, up(w16("open")), up(w16(urls[id-100])), 0, 0, 1)
 	}
+}
+
+func (a *app) quit() {
+	a.tray(2)
+	pPostQuit.Call(0)
+}
+
+// ask shows a message on top of everything. It is never called on the window thread, so the bar keeps going.
+func ask(s string, buttons uintptr) bool {
+	const front = 0x10000 | 0x40000
+	r, _, _ := pMessageBox.Call(0, up(w16(s)), up(w16(appName)), buttons|front)
+	return r == 6 // Yes
+}
+
+const (
+	okInfo  = 0x40
+	okError = 0x10
+	yesNo   = 0x4 | 0x20
+)
+
+// update looks on GitHub, asks, swaps the program and starts the new one.
+func (a *app) update() {
+	if !a.updating.CompareAndSwap(false, true) {
+		return
+	}
+	defer a.updating.Store(false)
+	u, err := findUpdate(updateFrom, a.exe)
+	if err != nil {
+		ask(err.Error(), okError)
+		return
+	}
+	if u == nil {
+		ask("You have the latest version.", okInfo)
+		return
+	}
+	q := "There's a new version. Update now?"
+	if fr, _ := a.store.frame(""); fr.Mode != "" && fr.Mode != "address" && fr.Mode != "identify" {
+		q = "There's a new version. Update now?\n\nA timer is on screen. It will disappear for a few seconds, then carry on at the right time."
+	}
+	if !ask(q, yesNo) {
+		return
+	}
+	if err := u.install(a.exe); err != nil {
+		ask(err.Error(), okError)
+		return
+	}
+	if !a.restart() {
+		putBack(a.exe)
+	}
+}
+
+// restart starts the program again, then closes this copy. The new one waits for this one to finish.
+func (a *app) restart() bool {
+	a.store.flush()
+	if err := exec.Command(a.exe, "-quiet", "-restart", fmt.Sprint(a.port)).Start(); err != nil {
+		ask(fmt.Sprintf("Couldn't restart: %v", err), okError)
+		return false
+	}
+	pPostMessage.Call(a.hwnd, wmQuit, 0, 0)
+	return true
 }
 
 func wndProc(h, m, w, l uintptr) uintptr {
@@ -411,6 +484,12 @@ func wndProc(h, m, w, l uintptr) uintptr {
 		if e := l & 0xffff; e == 0x202 || e == 0x205 {
 			a.menu()
 		}
+		return 0
+	case wmQuit:
+		a.quit()
+		return 0
+	case wmUpdate:
+		go a.update()
 		return 0
 	case wmAddress:
 		a.store.showAddress(30 * time.Second)
@@ -431,11 +510,27 @@ func fatal(s string) {
 func main() {
 	runtime.LockOSThread()
 	quiet := slices.Contains(os.Args[1:], "-quiet")
+	a.exe, _ = os.Executable()
+	oldPort := 0 // after a restart, the phones are still using this one
+	if i := slices.Index(os.Args, "-restart"); i > 0 && i+1 < len(os.Args) {
+		oldPort, _ = strconv.Atoi(os.Args[i+1])
+	}
 
 	// Only one copy at a time; opening it again just shows the phone link.
-	if _, err := windows.CreateMutex(nil, false, w16("BackstageTimerSingle")); err == windows.ERROR_ALREADY_EXISTS {
+	// With -update it asks the running copy to update. With -restart it waits for the old copy to close.
+	m1, err := windows.CreateMutex(nil, false, w16("BackstageTimerSingle"))
+	for i := 0; err == windows.ERROR_ALREADY_EXISTS && slices.Contains(os.Args[1:], "-restart") && i < 100; i++ {
+		windows.CloseHandle(m1)
+		time.Sleep(100 * time.Millisecond)
+		m1, err = windows.CreateMutex(nil, false, w16("BackstageTimerSingle"))
+	}
+	if err == windows.ERROR_ALREADY_EXISTS {
+		message := uintptr(wmAddress)
+		if slices.Contains(os.Args[1:], "-update") {
+			message = wmUpdate
+		}
 		if h, _, _ := pFindWindow.Call(up(w16(className)), 0); h != 0 {
-			pPostMessage.Call(h, wmAddress, 0, 0)
+			pPostMessage.Call(h, message, 0, 0)
 		}
 		return
 	}
@@ -445,7 +540,7 @@ func main() {
 		dir = "."
 	}
 	a.store = newStore(filepath.Join(dir, "BackstageTimer", "state.json"))
-	l, port, err := listen()
+	l, port, err := listen(oldPort)
 	if err != nil {
 		fatal(fmt.Sprintf("Couldn't start the phone page: %v", err))
 	}

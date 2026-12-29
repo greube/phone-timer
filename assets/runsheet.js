@@ -32,22 +32,40 @@ function sheetItems(lines) {
   const songs = new Set(list < 0 ? [] : lines.slice(list + 1).map(l => l.replace(key, '')));
   let first = null, sets = 0; // first is the song a set would start from
   for (const line of lines) {
-    const m = line.match(/^\d{1,2}:\d{2}(?::\d{2})?(?: ?[ap]m)? (\d+(?::\d{2}){0,2}) (.+)$/i);
+    const m = line.match(/^(\d{1,2}:\d{2}(?::\d{2})?(?: ?[ap]m)?) (\d+(?::\d{2}){0,2}) (.+)$/i);
     if (!m) continue;
-    const n = m[1].split(':').map(Number);
+    const n = m[2].split(':').map(Number);
     const seconds = n.length === 1 ? n[0] * 60 : n.reduce((a, b) => a * 60 + b);
-    const name = m[2].replace(key, ''), dash = name.lastIndexOf(' - ');
+    const name = m[3].replace(key, ''), dash = name.lastIndexOf(' - ');
     const label = dash > 0 ? name.slice(0, dash) : name;
-    const song = key.test(m[2]) || songs.has(label) || songs.has(name);
+    const song = key.test(m[3]) || songs.has(label) || songs.has(name);
     if (song && !seconds && first) {
       if (!first.set) first.label = 'Song set ' + (first.set = ++sets);
       continue;
     }
-    const item = {label, seconds};
+    const item = {label, seconds, at: sheetTime(m[1])};
     first = song && seconds ? item : null;
     items.push(item);
   }
-  return items.map(({label, seconds}) => ({label, seconds}));
+  return items.map(({label, seconds, at}) => ({label, seconds, at}));
+}
+
+// "9:40 AM" or "10:26:25 AM" as 09:40:00 or 10:26:25.
+function sheetTime(text) {
+  const [, h, m, s = '00', half] = text.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?(?: ?([ap])m)?/i);
+  const hour = half ? h % 12 + (/p/i.test(half) ? 12 : 0) : +h;
+  return `${String(hour).padStart(2, '0')}:${m}:${s}`;
+}
+
+// Which service it is, from the top of the page: the date, "Clayton : 10:00 AM", then the service's name.
+function sheetService(lines) {
+  const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+  for (let i = 0; i < lines.length; i++) {
+    const d = lines[i].match(/^\w+, (\d{1,2}) (\w{3})\w*,? (\d{4})$/), t = lines[i + 1]?.match(/ : (\d{1,2}:\d{2} ?[ap]m)/i);
+    const month = d ? months.indexOf(d[2].toLowerCase()) + 1 : 0;
+    if (month && t) return {date: `${d[3]}-${String(month).padStart(2, '0')}-${d[1].padStart(2, '0')}`, at: sheetTime(t[1]), name: lines[i + 2] || ''};
+  }
+  return null; // the log then goes by the date alone
 }
 
 async function readSheet(file) {
@@ -60,6 +78,6 @@ async function readSheet(file) {
       const {items} = await (await doc.getPage(n)).getTextContent();
       lines.push(...sheetLines(items.filter(i => i.str).map(i => ({str: i.str, width: i.width, x: i.transform[4], y: i.transform[5]}))));
     }
-    return sheetItems(lines);
+    return {items: sheetItems(lines), sheet: sheetService(lines)};
   } finally { task.destroy(); }
 }

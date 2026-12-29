@@ -66,7 +66,7 @@ func TestFlow(t *testing.T) {
 	left(0)
 	now = now.Add(90 * time.Second)
 	left(-90 * time.Second)
-	s.clear()
+	s.finish()
 	if f, _ := s.frame(""); f.Mode != "" {
 		t.Error("still showing")
 	}

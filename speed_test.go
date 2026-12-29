@@ -47,11 +47,13 @@ func TestEveryActionWakes(t *testing.T) {
 	do("adjust", func() { s.adjust(60) })
 	do("pause", func() { s.pause(true) })
 	do("resume", func() { s.pause(false) })
-	do("clear", s.clear)
+	do("hide", func() { s.hide(true) })
+	do("show", func() { s.hide(false) })
+	do("end", s.finish)
 	do("undo", s.restore)
 	do("settings", func() { s.settings(Settings{0, 30}) })
 	do("address", func() { s.showAddress(time.Second) })
-	do("load", func() { s.loadPlan([]PlanItem{{"x", 1}}) })
+	do("load", func() { s.loadPlan([]PlanItem{{Label: "x", Seconds: 1}}, nil) })
 	do("delete", func() { s.deleteCue("a") })
 }
 
