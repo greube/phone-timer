@@ -76,7 +76,7 @@ One Go program, no installer, no runtime dependencies.
 
 - An item is a line with a start time, a length and a name. Lengths are `16` (minutes), `1:25` or `1:05:00`.
 - The person after the last ` - ` and the song key in `[ ]` are dropped, so the bar shows a short name. A name that itself ends in ` - something` loses that part.
-- A song with a length, and the songs with length `0` after it, load as one timer: `Song set 1`, `Song set 2` and so on. A song on its own keeps its name. Songs are recognised from the Songs list at the end of the PDF, or by a key in `[ ]`.
+- Songs that follow each other load as one timer, with their lengths added up: `Song set 1`, `Song set 2` and so on. The phone and the report list the songs under the name; the bar on stage doesn't. A song on its own keeps its name. Songs are recognised from the Songs list at the end of the PDF, or by a key in `[ ]`.
 - Any other item with length `0` has none: it is listed, and can still be started or given one.
 - Loading replaces untouched timers from the last load. Timers people added or edited stay, and so does the countdown on screen.
 
@@ -104,7 +104,7 @@ One Go program, no installer, no runtime dependencies.
 - Each service has its own timers, and its own report. **Other timers** holds the ones that aren't from Elvanto, including a loaded PDF.
 - A plan that changes in Elvanto goes straight in until the service starts. After that phones offer **Update**. Timers people added or edited always stay.
 - When it can't read Elvanto, the last plans stay. Phones say so at once if somebody has to sign in, and after an hour for anything else.
-- Same naming as the PDF: a song followed by songs with no length becomes "Song set 1". Songs that each have a length stay separate.
+- Same naming as the PDF: songs that follow each other become "Song set 1", with their lengths added up. Reuben asked for this on 29 December 2026, after seeing a plan where every song had its own length.
 - Services are forgotten after a day. Their reports stay.
 
 ### Updating and restarting

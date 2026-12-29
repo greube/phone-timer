@@ -8,13 +8,17 @@ import (
 )
 
 func TestPlanItems(t *testing.T) {
-	got := ""
+	got, sets := "", ""
 	for _, i := range planItems([]planRow{{"9:50 AM", "09:00", "Pre Service - Someone", false}, {"", "", "Worship", false}, {"10:00 AM", "16:00", "One", true}, {"10:16 AM", "00:00", "Two", true},
-		{"10:16 AM", "00:00", "Three", true}, {"10:16:00 AM", "01:25", "News", false}, {"10:17:25 AM", "00:00", "Pray", false}, {"10:17:25 AM", "05:16", "A - B", true}, {"10:22:41 AM", "04:00", "Four", true}, {"12:05 PM", "1:05:00", "Long", false}, {"1:10 PM", "71:16", "Longer", false}}) {
+		{"10:16 AM", "00:00", "Three", true}, {"10:16:00 AM", "01:25", "News", false}, {"10:17:25 AM", "00:00", "Pray", false}, {"10:17:25 AM", "05:16", "A - B", true}, {"10:22:41 AM", "04:00", "Four", true}, {"10:26 AM", "00:00", "Talk", false}, {"10:26:41 AM", "07:00", "Solo", true}, {"12:05 PM", "1:05:00", "Long", false}, {"1:10 PM", "71:16", "Longer", false}}) {
 		got += i.Label + " " + span(i.Seconds) + " " + i.At + " | "
+		sets += i.Songs + "/"
 	}
-	if want := "Pre Service 9:00 09:50:00 | Song set 1 16:00 10:00:00 | News 1:25 10:16:00 | Pray 0:00 10:17:25 | A - B 5:16 10:17:25 | Four 4:00 10:22:41 | Long 1:05:00 12:05:00 | Longer 1:11:16 13:10:00 | "; got != want {
+	if want := "Pre Service 9:00 09:50:00 | Song set 1 16:00 10:00:00 | News 1:25 10:16:00 | Pray 0:00 10:17:25 | Song set 2 9:16 10:17:25 | Talk 0:00 10:26:00 | Solo 7:00 10:26:41 | Long 1:05:00 12:05:00 | Longer 1:11:16 13:10:00 | "; got != want {
 		t.Errorf("\n got %s\nwant %s", got, want)
+	}
+	if sets != "/One · Two · Three///A - B · Four/////" {
+		t.Error(sets)
 	}
 	if d, ok := longDate("Sunday, 3 January, 2027"); !ok || d != "2027-01-03" {
 		t.Error(d)
@@ -31,7 +35,7 @@ func TestServices(t *testing.T) {
 	s := logStore(t, &now)
 	at := func(h, m int) { now = time.Date(2026, 12, 27, h, m, 0, 0, time.Local) }
 	plan := func(more ...PlanItem) []PlanItem {
-		return append([]PlanItem{{"Welcome", 180, "09:15:00"}, {"Preaching", 1800, "09:18:00"}}, more...)
+		return append([]PlanItem{{"Welcome", 180, "09:15:00", ""}, {"Preaching", 1800, "09:18:00", ""}}, more...)
 	}
 	early, late, next := Service{ID: "a", Name: "Early", Date: "2026-12-27", At: "09:15:00", Items: plan()}, Service{ID: "b", Name: "Late", Date: "2026-12-27", At: "11:15:00", Items: plan()}, Service{ID: "c", Name: "Next", Date: "2027-01-03", At: "10:00:00", Items: plan()}
 	list := func(id string) (out string) {
@@ -64,7 +68,7 @@ func TestServices(t *testing.T) {
 	}
 
 	// Before it starts, a new plan goes straight in. After, somebody has to accept it.
-	early.Items = plan(PlanItem{"Close", 60, "09:48:00"})
+	early.Items = plan(PlanItem{"Close", 60, "09:48:00", ""})
 	s.takeServices([]Service{early})
 	if list("a") != "Extra Welcome Preaching Close" {
 		t.Error(list("a"))
@@ -73,7 +77,7 @@ func TestServices(t *testing.T) {
 	s.start(id("a", 1))
 	view("a")
 	at(9, 18)
-	early.Items = plan(PlanItem{"Altar Call", 300, "09:48:00"})
+	early.Items = plan(PlanItem{"Altar Call", 300, "09:48:00", ""})
 	s.takeServices([]Service{early})
 	if list("a") != "Extra Welcome Preaching Close" || s.serviceByID("a").Next == nil {
 		t.Error("a running service changed by itself", list("a"))

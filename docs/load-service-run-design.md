@@ -11,7 +11,7 @@ Print the plan to PDF in Elvanto. On the phone: +, **Load service run**, pick th
 
 ## Rules
 
-- A song with a length and the no-length songs after it load as one timer, `Song set 1` (added by Reuben after the first version).
+- Songs that follow each other load as one timer, `Song set 1`, with their lengths added up and their names listed under it on the phone and in the report (Reuben, after the first version).
 - Headings are skipped. Other items with no length are listed but can't start a countdown; tapping one opens it to set a length.
 - Loading never changes the countdown on screen, or timers people added or edited.
 - Loading again replaces the untouched timers from the last load, in the same place in the list.

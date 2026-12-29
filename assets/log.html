@@ -73,7 +73,7 @@ function segment(g){
   if(g.gap)return el('li',{className:'gap'},el('span',{textContent:g.label}),el('span',{textContent:span(g.took)}));
   const facts=[clock(g.start),g.until?'planned until '+g.until:'planned '+span(g.planned)];
   if(!g.unknown)facts.push((g.running?'so far ':'took ')+span(g.took));
-  const li=el('li',{className:'seg '+g.result},el('b',{textContent:g.label}),el('span',{className:'tag',textContent:g.says}),el('p',{textContent:facts.join(' · ')}));
+  const li=el('li',{className:'seg '+g.result},el('b',{textContent:g.label}),el('span',{className:'tag',textContent:g.says}),...g.songs?[el('p',{textContent:g.songs})]:[],el('p',{textContent:facts.join(' · ')}));
   if(g.notes)li.append(el('ul',{},...g.notes.map(n=>el('li',{textContent:n}))));
   return li;
 }

@@ -40,7 +40,6 @@ On Reuben's laptop, not the 24/7 PC. He signed in, and the program read the serv
 ## Still open
 
 - **The link between the two PCs.** Until it's built, the bar only shows on the PC that runs EastTimers.
-- Songs with their own lengths. The plan read on 29 December 2026 had four in a row, each with a length, so they load as four timers, not one song set.
 - Which services. Assumed: every Clayton service, special ones included, no other campus.
 - Whether the 24/7 PC runs Windows, stays signed in, and is on the backstage PC's network.
 - Whether plans are edited during a service.

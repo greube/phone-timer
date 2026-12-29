@@ -100,7 +100,7 @@ func TestSegments(t *testing.T) {
 
 func TestSegmentsWithSheet(t *testing.T) {
 	sheet := &Sheet{Name: "Sunday AM", Date: "2026-12-27", At: "10:00:00", Items: []PlanItem{
-		{"Music", 600, "09:50:00"}, {"A", 300, "10:00:00"}, {"B", 180, "10:05:00"}, {"C", 60, "10:08:00"}}}
+		{"Music", 600, "09:50:00", ""}, {"A", 300, "10:00:00", ""}, {"B", 180, "10:05:00", ""}, {"C", 60, "10:08:00", ""}}}
 	taps := append([]Tap{{At: ten.Add(-time.Hour), Do: "open", Sheet: sheet}},
 		script(t, "-590 start Music 10:00\n-4 start A 5:00\n400 start B 3:00\n600 clear")...)
 	taps[2].Set = 360 // changed in the list before it started

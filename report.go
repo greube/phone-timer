@@ -125,11 +125,14 @@ func (l ServiceLog) pdf() ([]byte, error) {
 			p.SetFont("sans", "B", 11)
 			names := p.SplitText(g.Label, cols[1]-4)
 			p.SetFont("sans", "", 9)
-			var notes []string
+			var songs, notes []string
+			if g.Songs != "" {
+				songs = p.SplitText(g.Songs, cols[1]-4)
+			}
 			for _, n := range g.Notes {
 				notes = append(notes, p.SplitText(n, cols[1]-4)...)
 			}
-			h := 4 + 5.5*float64(len(names)) + 4.5*float64(len(notes))
+			h := 4 + 5.5*float64(len(names)) + 4.5*float64(len(songs)+len(notes))
 			if room(h) {
 				head()
 			}
@@ -160,9 +163,13 @@ func (l ServiceLog) pdf() ([]byte, error) {
 				text(bold, 11, c)
 				p.CellFormat(cols[1], 5.5, s, "", 0, "L", false, 0, "")
 			}
-			for i, s := range notes {
+			for i, s := range append(songs, notes...) {
 				p.SetXY(left+cols[0], y+2+5.5*float64(len(names))+4.5*float64(i))
-				text("", 9, tints["change"][1])
+				c := grey
+				if i >= len(songs) {
+					c = tints["change"][1]
+				}
+				text("", 9, c)
 				p.CellFormat(cols[1], 4.5, s, "", 0, "L", false, 0, "")
 			}
 			if !g.Gap {

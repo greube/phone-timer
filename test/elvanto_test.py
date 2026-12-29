@@ -16,7 +16,7 @@ for d in sundays:
     for place in ('Clayton', 'Southside', 'Westgate'):
         for at in (['10:00 AM'] if d == sundays[0] else ['9:15 AM', '11:15 AM']):
             services.append((f'id{len(services)}', f'Sunday AM ({place}) {at}', long(d), at, place))
-PLAN = [('pre-post', '9:50 AM', '09:00', 'Pre Service'), ('song', '10:00 AM', '16:00', 'New Thing'), ('song', '10:16 AM', '00:00', 'Wake Up'), ('', '10:16 AM', '03:00', 'Welcome'),
+PLAN = [('pre-post', '9:50 AM', '09:00', 'Pre Service'), ('song', '10:00 AM', '05:16', 'New Thing'), ('song', '10:05:16 AM', '04:00', 'Wake Up'), ('song', '10:09:16 AM', '06:00', 'Holy, Holy, Holy'), ('song', '10:15:16 AM', '09:00', 'A Song With Quite A Long Name'), ('', '10:16 AM', '03:00', 'Welcome'),
         ('', '10:19 AM', '01:25', 'Enjoy News'), ('', '10:20:25 AM', '30:00', 'Preaching <b>'), ('song', '10:50:25 AM', '05:16', 'Gratitude'), ('', '10:55:41 AM', '01:00', 'Close Service')]
 extra, broken, signed, seen = [], False, False, []
 
@@ -85,6 +85,7 @@ try:
         expect(pg.locator('#stuck')).to_be_hidden(); expect(pg.locator('#head')).to_contain_text('10:00 am')
         names = lambda: pg.locator('.play b').all_inner_texts()
         assert names() == ['Pre Service', 'Song set 1', 'Welcome', 'Enjoy News', 'Preaching <b>', 'Gratitude', 'Close Service'], names()
+        expect(pg.locator('.play').nth(1)).to_contain_text('New Thing · Wake Up · Holy, Holy, Holy · A Song With Quite A Long Name'); expect(pg.locator('.play').nth(1)).to_contain_text('24:16 min')
         shot(pg, 'e3'); pg.click('#head button'); expect(pg.locator('#days button')).to_have_count(8); shot(pg, 'e4')
 
         # Another service is one tap away, and has its own timers.
@@ -92,8 +93,14 @@ try:
         pg.click('#add'); pg.fill('#name', 'Baptism'); pg.click('#save'); expect(pg.locator('.play')).to_have_count(8)
         pg.click('#head button'); pg.locator('#days button').nth(0).click(); expect(pg.locator('.play')).to_have_count(7)
 
+        # The songs stay in view while the set is on, and are in the report.
+        pg.click('text=Song set 1'); expect(pg.locator('#songs')).to_contain_text('New Thing · Wake Up'); shot(pg, 'e8')
+        time.sleep(1); pg.click('text=Pre Service'); expect(pg.locator('#songs')).to_be_hidden(); pg.click('text=Song set 1'); time.sleep(21)
+        rp = page(375, 720); rp.goto(url + '/log'); expect(rp.locator('.seg', has_text='Song set 1')).to_contain_text('Holy, Holy, Holy'); rp.locator('.seg', has_text='Song set 1').scroll_into_view_if_needed(); shot(rp, 'e9')
+        open(f'{OUT}/e.pdf', 'wb').write(pg.request.get(url + '/api/report.pdf?id=' + pg.evaluate("fetch('/api/log').then(r=>r.json())")['ids'][0]).body())
+
         # While one is going, looking at another doesn't offer to start it by mistake.
-        pg.click('#next'); expect(pg.locator('#label')).to_have_text('Pre Service')
+        pg.click('.play >> text=Pre Service'); expect(pg.locator('#label')).to_have_text('Pre Service')
         pg.click('#head button'); expect(pg.locator('#days button').nth(0)).to_contain_text('On now'); pg.locator('#days button').nth(1).click()
         expect(pg.locator('#elsewhere')).to_contain_text('is on now'); expect(pg.locator('#foot')).to_be_hidden(); expect(pg.locator('#live')).to_be_hidden(); shot(pg, 'e5')
         pg.click('#elsewhere button'); expect(pg.locator('#label')).to_have_text('Pre Service')

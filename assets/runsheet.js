@@ -25,12 +25,12 @@ function sheetLines(pieces) {
 
 // Only lines with a start time and a length are items. The rest are headings, notes, rehearsal times and songs.
 // A length is minutes (16), minutes and seconds (1:25), or hours too (1:05:00). 0 means it has none.
-// A song with a length and the songs after it that have none are one set, timed together: "Song set 1".
+// Songs that follow each other are one set, timed together: "Song set 1". Its length is all of theirs.
 function sheetItems(lines) {
   const items = [], key = / \[[^\]]*\]$/;
   const list = lines.lastIndexOf('Songs'); // the PDF ends with the names of the songs
   const songs = new Set(list < 0 ? [] : lines.slice(list + 1).map(l => l.replace(key, '')));
-  let first = null, sets = 0; // first is the song a set would start from
+  let set = null, sets = 0; // set is the last item, if it was a song
   for (const line of lines) {
     const m = line.match(/^(\d{1,2}:\d{2}(?::\d{2})?(?: ?[ap]m)?) (\d+(?::\d{2}){0,2}) (.+)$/i);
     if (!m) continue;
@@ -39,15 +39,17 @@ function sheetItems(lines) {
     const name = m[3].replace(key, ''), dash = name.lastIndexOf(' - ');
     const label = dash > 0 ? name.slice(0, dash) : name;
     const song = key.test(m[3]) || songs.has(label) || songs.has(name);
-    if (song && !seconds && first) {
-      if (!first.set) first.label = 'Song set ' + (first.set = ++sets);
+    if (song && set) {
+      set.names.push(label);
+      if (set.names.length === 2) set.label = 'Song set ' + ++sets;
+      set.seconds += seconds;
       continue;
     }
-    const item = {label, seconds, at: sheetTime(m[1])};
-    first = song && seconds ? item : null;
+    const item = {label, seconds, at: sheetTime(m[1]), names: [label]};
+    set = song ? item : null;
     items.push(item);
   }
-  return items.map(({label, seconds, at}) => ({label, seconds, at}));
+  return items.map(({names, ...item}) => names.length > 1 ? {...item, songs: names.join(' · ')} : item);
 }
 
 // "9:40 AM" or "10:26:25 AM" as 09:40:00 or 10:26:25.

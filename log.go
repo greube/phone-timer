@@ -53,7 +53,7 @@ func tidySheet(s *Sheet) *Sheet {
 	t.Name = tidy(t.Name)
 	t.Items = slices.Clone(t.Items)
 	for i := range t.Items {
-		t.Items[i].Label = tidy(t.Items[i].Label)
+		t.Items[i].Label, t.Items[i].Songs = tidy(t.Items[i].Label), tidySongs(t.Items[i].Songs)
 	}
 	return &t
 }
@@ -100,7 +100,7 @@ func (s *Store) startReport() {
 	now := s.now()
 	s.openLog(now, true)
 	if sec := s.section; sec != nil {
-		tap := Tap{At: now, Do: "start", Cue: sec.Cue, Label: sec.Label, Set: sec.Planned, Planned: sec.Planned, Hand: true}
+		tap := Tap{At: now, Do: "start", Cue: sec.Cue, Label: sec.Label, Songs: sec.Songs, Set: sec.Planned, Planned: sec.Planned, Hand: true}
 		if i := s.find(sec.Cue); i >= 0 {
 			tap.Set = s.cues[i].Seconds
 		}
@@ -269,7 +269,7 @@ func (s *Store) sectionNow(now time.Time) (section map[string]any, done map[stri
 	}
 	sec := s.section
 	if sec != nil {
-		section = map[string]any{"cue": sec.Cue, "service": sec.Service, "label": sec.Label, "ms": now.Sub(sec.Start).Milliseconds(), "planned": sec.Planned, "recording": on}
+		section = map[string]any{"cue": sec.Cue, "service": sec.Service, "label": sec.Label, "songs": sec.Songs, "ms": now.Sub(sec.Start).Milliseconds(), "planned": sec.Planned, "recording": on}
 	}
 	for _, g := range l.Segments {
 		switch {

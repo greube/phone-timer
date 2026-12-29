@@ -30,6 +30,7 @@ type Section struct {
 	Cue     string    `json:"cue"`
 	Service string    `json:"service,omitempty"`
 	Label   string    `json:"label"`
+	Songs   string    `json:"songs,omitempty"` // for a song set
 	Start   time.Time `json:"start"`
 	Planned int       `json:"planned"` // seconds, 0 if it has no length
 }
@@ -80,7 +81,8 @@ func (c *Cue) convert() {
 type PlanItem struct {
 	Label   string `json:"label"`
 	Seconds int    `json:"seconds"`
-	At      string `json:"at,omitempty"` // planned start, 10:00:00
+	At      string `json:"at,omitempty"`    // planned start, 10:00:00
+	Songs   string `json:"songs,omitempty"` // what a song set is made of, "One · Two · Three"
 }
 
 const (
@@ -93,6 +95,15 @@ var errFull = errors.New("That's the most timers the list can hold")
 var ids atomic.Uint32 // the clock alone can give the same answer twice
 
 func newID() string { return fmt.Sprintf("%x.%x", time.Now().UnixNano(), ids.Add(1)) }
+
+// tidySongs is tidy for a list of songs, which needs more room.
+func tidySongs(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > 400 {
+		s = string(r[:400])
+	}
+	return s
+}
 
 func tidy(label string) string {
 	label = strings.Join(strings.Fields(label), " ")
@@ -399,7 +410,7 @@ func (s *Store) start(id string) error {
 	if err != nil {
 		return err
 	}
-	tap := Tap{Do: "start", Cue: c.ID, Label: c.Label, Set: c.Seconds, Planned: c.planned()}
+	tap := Tap{Do: "start", Cue: c.ID, Label: c.Label, Songs: c.From.Songs, Set: c.Seconds, Planned: c.planned()}
 	if c.Kind == "time" {
 		tap.Finish = t.End
 	}
@@ -407,7 +418,7 @@ func (s *Store) start(id string) error {
 	s.follow(c.Service)
 	s.note(tap)
 	s.undo, s.undoUntil = was, now.Add(undoFor) // a mis-tap can be taken back
-	s.timer, s.section = t, &Section{Cue: c.ID, Service: c.Service, Label: c.Label, Start: now, Planned: c.planned()}
+	s.timer, s.section = t, &Section{Cue: c.ID, Service: c.Service, Label: c.Label, Songs: c.From.Songs, Start: now, Planned: c.planned()}
 	s.addressUntil, s.identifyUntil = time.Time{}, time.Time{}
 	s.save()
 	return nil

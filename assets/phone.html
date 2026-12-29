@@ -56,6 +56,7 @@ h1{min-width:0}h1 button{font-size:21px}
 #list li.done::after{background:#a6a6a6}#list li.on::after{background:#fff}#list li.on.rec::after{background:#ff4a3d}
 .play{flex:1;min-width:0;min-height:62px;display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;padding:8px 4px;background:none}
 .play b{font-size:20px;min-width:0;overflow-wrap:anywhere}
+.play:has(small){align-items:baseline;padding:19px 4px 10px}.name{min-width:0}.name b,.name small{display:block}small{font-size:15px;line-height:1.35;font-weight:normal;color:var(--dim);overflow-wrap:anywhere}#songs{display:block;margin:2px 0 6px}
 .play span{flex:none;color:var(--dim)}
 .done b{color:var(--dim)}.done .over{color:#ffb4ab}.done .ok{color:#9be8b4}.done .under{color:#a9d0ff}
 .edit{width:48px;padding:0;background:none;color:var(--dim)}
@@ -116,6 +117,7 @@ button:disabled{opacity:.35}
 <div id="spare" hidden>
   <section id="live" aria-label="Section going on now">
     <div id="now"><span id="label"></span><button class="edit" id="penNow"></button></div>
+    <small id="songs" hidden></small>
     <span id="sec"></span>
     <div id="track"><i></i></div>
     <div id="bar"><b id="clock"></b><span id="note"></span></div>
@@ -206,6 +208,7 @@ function el(tag,props,...kids){const e=Object.assign(document.createElement(tag)
 const PEN='<svg viewBox="0 0 24 24"><path d="M4 20l1-4L16.500 4.500a2.100 2.100 0 0 1 3 3L8 19z"/></svg>';
 let listKey='', screenKey='', at;
 const span=ms=>{const s=Math.floor(ms/1000),p=x=>String(x).padStart(2,'0');return s>=3600?Math.floor(s/3600)+':'+p(Math.floor(s/60)%60)+':'+p(s%60):Math.floor(s/60)+':'+p(s%60)};
+const named=(name,songs)=>el('div',{className:'name'},el('b',{textContent:name}),...songs?[el('small',{textContent:songs})]:[]); // a song set says what's in it
 const go=c=>{gone=null;view=null;send('start',{id:c.id})};
 function draw(){
   if(!st)return;
@@ -215,6 +218,7 @@ function draw(){
     // The section clock: only moving on stops it.
     const took=sec.ms+performance.now()-got, plan=sec.planned*1000, late=plan>0&&took-plan>=30000;
     $('label').textContent=sec.label||'Timer';
+    $('songs').hidden=!sec.songs; $('songs').textContent=sec.songs;
     $('sec').textContent=!plan?span(took):took-plan>=1000?span(took)+', '+span(took-plan)+' over':span(took)+' of '+span(plan);
     $('sec').className=$('track').className=late?'late':'';
     $('track').hidden=!plan; if(plan)$('track').firstElementChild.style.width=Math.min(100,took/plan*100)+'%';
@@ -232,9 +236,9 @@ function draw(){
     const rows=st.cues.map(c=>{
       if(sec&&c.id===sec.cue)return now();
       const name=c.label||when(c), was=st.done[c.id];
-      const play=el('button',{className:'play',onclick:()=>go(c)},el('b',{textContent:name}));
+      const play=el('button',{className:'play',onclick:()=>go(c)},named(name,c.from?.songs));
       if(was||c.label)play.append(el('span',{textContent:was?was.says:when(c),className:was?was.result:''}));
-      play.setAttribute('aria-label',(was?'Go back to ':'Start ')+name+(was?', '+was.says:''));
+      play.setAttribute('aria-label',(was?'Go back to ':'Start ')+name+(c.from?.songs?', '+c.from.songs:'')+(was?', '+was.says:''));
       const pen=el('button',{className:'edit',innerHTML:PEN,onclick:()=>edit(c)});
       pen.setAttribute('aria-label','Edit '+name);
       return el('li',{className:was?'done':''},play,pen);
@@ -272,7 +276,7 @@ function draw(){
 const noon=d=>new Date(d+'T12:00'), day=(d,long)=>noon(d).toLocaleDateString('en-AU',long?{weekday:'long',day:'numeric',month:'long'}:{weekday:'short',day:'numeric',month:'short'});
 const hour=t=>{const [h,m]=t.split(':');return (h%12||12)+':'+m+(h<12?' am':' pm')};
 const clean=v=>v.name.replace(/[\s,-]*\d{1,2}:\d\d\s*([ap]m)?$/i,'')||'Service'; // the time is already beside it
-const title=v=>v?day(v.date)+', '+hour(v.at):'Other timers';
+const title=v=>v?day(v.date).replace(',','').replace(/ /g,'\u00a0')+', '+hour(v.at).replace(' ','\u00a0'):'Other timers'; // only breaks between day and time
 let headKey='';
 function services(){
   const v=st.services.find(x=>x.id===st.view), e=st.elvanto, away=st.section&&st.section.service!==st.view;
@@ -379,7 +383,7 @@ $('file').onchange=async()=>{
   const n=run.length;
   $('loadTitle').textContent=n?'Load '+n+(n===1?' timer?':' timers?'):"Couldn't read that file";
   $('loadErr').textContent='Pick the service run PDF printed from Elvanto.'; $('loadErr').hidden=n>0;
-  $('found').replaceChildren(...run.map(i=>el('li',{},el('b',{textContent:i.label}),el('span',{textContent:when({kind:'length',...i})}))));
+  $('found').replaceChildren(...run.map(i=>el('li',{},named(i.label,i.songs),el('span',{textContent:when({kind:'length',...i})}))));
   $('found').hidden=$('loadGo').hidden=!n; $('loadNo').textContent=n?'Cancel':'Close';
   $('loader').showModal();
 };

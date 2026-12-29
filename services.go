@@ -116,7 +116,7 @@ func (s *Store) takeServices(list []Service) {
 		}
 		items := slices.Clone(v.Items)
 		for i := range items {
-			items[i].Label = tidy(items[i].Label)
+			items[i].Label, items[i].Songs = tidy(items[i].Label), tidySongs(items[i].Songs)
 		}
 		switch {
 		case slices.Equal(items, old.Items):
@@ -194,7 +194,7 @@ func (s *Store) place(items []PlanItem, service string) error {
 	plan := make([]Cue, 0, len(items))
 	for i, it := range items {
 		c := Cue{ID: base + "-" + strconv.Itoa(i), Service: service, Label: tidy(it.Label), Kind: "length", Seconds: it.Seconds, Plan: true}
-		c.From = PlanItem{Label: c.Label, Seconds: it.Seconds, At: it.At}
+		c.From = PlanItem{Label: c.Label, Seconds: it.Seconds, At: it.At, Songs: tidySongs(it.Songs)}
 		if c.Label == "" || c.Seconds < 0 || c.Seconds > 36000 {
 			return errors.New("Couldn't load that service run")
 		}
@@ -229,10 +229,11 @@ func (s *Store) follow(id string) {
 }
 
 // planItems turns the rows of an Elvanto plan into timers, by the same rules as assets/runsheet.js has
-// for the PDF: a song and the songs after it that have no length are one set, timed together.
+// for the PDF: songs that follow each other are one set, timed together.
 func planItems(rows []planRow) []PlanItem {
 	items := []PlanItem{}
-	first, sets, named := -1, 0, false // first is the song a set would start from
+	var songs []string // the songs so far, if the last item is one
+	sets := 0
 	for _, r := range rows {
 		at, ok := clockTime(r.Time)
 		sec, fine := lengthOf(r.Length)
@@ -240,21 +241,22 @@ func planItems(rows []planRow) []PlanItem {
 		if !ok || !fine || label == "" { // a heading
 			continue
 		}
-		if i := strings.LastIndex(label, " - "); i > 0 && !r.Song {
-			label = label[:i]
-		}
-		if r.Song && sec == 0 && first >= 0 {
-			if !named {
-				sets++
-				items[first].Label, named = "Song set "+strconv.Itoa(sets), true
+		if !r.Song {
+			if i := strings.LastIndex(label, " - "); i > 0 {
+				label = label[:i]
 			}
+			songs = nil
+		} else if songs = append(songs, label); len(songs) > 1 {
+			set := &items[len(items)-1]
+			if len(songs) == 2 {
+				sets++
+				set.Label = "Song set " + strconv.Itoa(sets)
+			}
+			set.Seconds += sec
+			set.Songs = strings.Join(songs, " · ")
 			continue
 		}
 		items = append(items, PlanItem{Label: label, Seconds: sec, At: at})
-		first, named = -1, false
-		if r.Song && sec > 0 {
-			first = len(items) - 1
-		}
 	}
 	return items
 }

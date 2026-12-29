@@ -13,6 +13,7 @@ type Tap struct {
 	// clear is from before sections, when clearing the stage also ended the segment
 	Cue     string    `json:"cue,omitempty"`
 	Label   string    `json:"label,omitempty"`
+	Songs   string    `json:"songs,omitempty"`
 	Planned int       `json:"planned,omitempty"` // start: seconds on the run sheet, or as set if it isn't on one
 	Set     int       `json:"set,omitempty"`     // start and edit: seconds the timer was set to
 	Was     int       `json:"was,omitempty"`     // edit: seconds before
@@ -41,6 +42,7 @@ func (s *Sheet) time(at string) (time.Time, bool) {
 // Segment is one row of the summary. Durations are in seconds.
 type Segment struct {
 	Label   string    `json:"label"`
+	Songs   string    `json:"songs,omitempty"` // for a song set
 	Start   time.Time `json:"start"`
 	Planned int       `json:"planned"`
 	Until   string    `json:"until,omitempty"` // instead of Planned, for a timer that counts to a time
@@ -376,7 +378,7 @@ func workOut(taps []Tap, now time.Time, running bool) ServiceLog {
 			g.Notes[0] = fmt.Sprintf("In %d parts", parts[r.first.Cue])
 			continue
 		}
-		g := Segment{Label: called(r.first.Label), Start: r.start, Planned: r.first.Planned, Took: took, Over: took - r.first.Planned,
+		g := Segment{Label: called(r.first.Label), Songs: r.first.Songs, Start: r.start, Planned: r.first.Planned, Took: took, Over: took - r.first.Planned,
 			Notes: r.notes, Running: r.open && running, Unknown: r.open && !running, cue: r.first.Cue, since: r.start}
 		if !r.first.Finish.IsZero() && r.first.Planned == 0 {
 			g.Until = hm(r.first.Finish)
