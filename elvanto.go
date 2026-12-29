@@ -120,6 +120,7 @@ func watchElvanto(s *Store) (stop func()) {
 		for ctx.Err() == nil {
 			s.mu.Lock()
 			set := s.elvanto
+			set.On = set.On && s.link == "" // the PC with the timers reads it
 			s.mu.Unlock()
 			wait := time.Hour
 			if set != w.set {

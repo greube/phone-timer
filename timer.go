@@ -131,6 +131,8 @@ type saved struct {
 	Services []savedService
 	Elvanto  ElvantoSet
 	Read     time.Time // when Elvanto was last read
+	Link     string
+	Display  Display
 }
 
 type Store struct {
@@ -145,6 +147,13 @@ type Store struct {
 	elvantoNow    ElvantoNow
 	elvantoWake   chan struct{}
 	set           Settings
+	pc            string // tells one running copy from another, so a PC can't be linked to itself
+	link          string // the PC whose timers this one shows, or "" for its own
+	linked        bool   // whether it can be reached
+	linkWake      chan struct{}
+	far           *farBar
+	display       Display // the PC that shows the bar for this one
+	displaySaved  time.Time
 	identifyUntil time.Time
 	addressUntil  time.Time
 	path          string
@@ -163,7 +172,7 @@ type Store struct {
 func wall() time.Time { return time.Now().Round(0) } // wall clock, so finish times follow the PC clock
 
 func newStore(path string) *Store {
-	s := &Store{path: path, now: wall, set: Settings{Height: 30}, changed: make(chan struct{}), elvantoWake: make(chan struct{}, 1)}
+	s := &Store{pc: newID(), path: path, now: wall, set: Settings{Height: 30}, changed: make(chan struct{}), elvantoWake: make(chan struct{}, 1), linkWake: make(chan struct{}, 1)}
 	if b, err := os.ReadFile(path); err == nil {
 		var v saved
 		if json.Unmarshal(b, &v) == nil {
@@ -172,6 +181,7 @@ func newStore(path string) *Store {
 			}
 			s.cues = v.Cues
 			s.cur = v.Log
+			s.link, s.display = v.Link, v.Display
 			s.elvanto, s.elvantoNow.Read = v.Elvanto, v.Read
 			if v.Elvanto.On {
 				s.elvantoNow.State = "reading"
@@ -223,7 +233,7 @@ func (s *Store) save() {
 	for i, v := range s.services {
 		keep[i] = savedService{v, v.Items, v.Next}
 	}
-	s.unsaved, _ = json.Marshal(saved{Services: keep, Elvanto: s.elvanto, Read: s.elvantoNow.Read, Log: s.cur, Timer: s.timer, Section: s.section, Cues: s.cues, Settings: s.set})
+	s.unsaved, _ = json.Marshal(saved{Services: keep, Elvanto: s.elvanto, Read: s.elvantoNow.Read, Log: s.cur, Timer: s.timer, Section: s.section, Cues: s.cues, Settings: s.set, Link: s.link, Display: s.display})
 	go s.flush()
 }
 
@@ -581,10 +591,12 @@ func nextSecond(left time.Duration) time.Duration {
 func (s *Store) wait() time.Duration {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.timer == nil || s.timer.Paused || s.timer.Hidden {
+	now := s.now()
+	t, _ := s.onBar(now)
+	if t == nil || t.Paused || t.Hidden {
 		return time.Second
 	}
-	return nextSecond(s.timer.remaining(s.now()))
+	return nextSecond(t.remaining(now))
 }
 
 // Frame is everything the bar needs to draw. A zero Mode means "show nothing".
@@ -601,20 +613,21 @@ func (s *Store) frameIn(d time.Duration, address string) (Frame, Settings) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now().Add(d)
+	t, set := s.onBar(now)
 	switch {
-	case s.timer != nil && !s.timer.Hidden:
-		txt, over := clock(s.timer.remaining(now))
+	case t != nil && !t.Hidden:
+		txt, over := clock(t.remaining(now))
 		m := "run"
 		if over {
 			m = "over"
-		} else if s.timer.Paused {
+		} else if t.Paused {
 			m = "paused"
 		}
-		return Frame{m, txt, s.timer.Label}, s.set
-	case now.Before(s.identifyUntil):
-		return Frame{"identify", "", "The timer will sit here"}, s.set
+		return Frame{m, txt, t.Label}, set
+	case now.Before(s.identifyUntil) && s.displayed(now) == "":
+		return Frame{"identify", "", "The timer will sit here"}, set
 	case now.Before(s.addressUntil):
-		return Frame{"address", address, ""}, s.set
+		return Frame{"address", address, ""}, set
 	}
-	return Frame{}, s.set
+	return Frame{}, set
 }

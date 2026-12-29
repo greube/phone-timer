@@ -39,6 +39,7 @@ One Go program, no installer, no runtime dependencies.
 | `assets/elvanto.js` | What to read on Elvanto's pages. The only file that knows their layout |
 | `assets/elvanto.html` | The setup page, only open to the PC itself |
 | `elvantotest/` | The test program that came first. Still timing how long a login lasts |
+| `link.go`, `assets/link.html` | One PC showing the bar for another, and its setup page |
 | `log.go` | Records every tap, one file per service |
 | `segments.go` | Works out the sections (segments in the code) from the taps. All the mis-tap and quick-stop rules |
 | `report.go` | Draws the service report as a PDF (go-pdf/fpdf) |
@@ -52,7 +53,7 @@ One Go program, no installer, no runtime dependencies.
 | `assets/icon.svg`, `icon-*.png`, `app.webmanifest` | Home screen icon and name. The PNGs, and `winres/icon.png`, are drawn from the SVG |
 | `assets/runsheet.js` | Reads the service run PDF. The only file that knows its layout |
 | `assets/pdf/` | pdf.js 4.10.38, legacy build, Apache 2.0. Unmodified |
-| `timer_test.go`, `load_test.go`, `speed_test.go`, `update_test.go`, `log_test.go`, `segments_test.go`, `report_test.go`, `sections_test.go`, `services_test.go`, `test/` | Tests |
+| `timer_test.go`, `load_test.go`, `speed_test.go`, `update_test.go`, `log_test.go`, `segments_test.go`, `report_test.go`, `sections_test.go`, `services_test.go`, `link_test.go`, `test/` | Tests |
 | `winres/`, `rsrc_windows_amd64.syso` | Icon, version info, DPI manifest |
 
 ### Behaviour to keep
@@ -111,6 +112,17 @@ Items from Elvanto or a PDF that start before the service does count down to a t
 - Same naming as the PDF: songs that follow each other become "Song set 1", with their lengths added up. Reuben asked for this on 29 December 2026, after seeing a plan where every song had its own length.
 - Services are forgotten after a day. Their reports stay.
 
+### Two PCs
+
+- The PC that is always on runs everything. On the backstage PC, tray, **Link to another PC**, and type the other one's phone link. It then only shows the bar.
+- The linked PC asks for the state like a phone does and counts on its own clock from the time left. The two clocks needn't agree. If the connection drops, it keeps counting and catches up when it's back.
+- The PC that runs everything doesn't show the bar itself while another one does, or for 30 days after last hearing from it. Unlinking ends that at once.
+- **Display setup** on the phone is about the linked PC's screens. Phones say so if it can't be reached while a section is on.
+- Phones that open the linked PC's old address are sent on to the other one. Its own reports stay on it, and can be opened again after unlinking.
+- Linking ends whatever was going on at the backstage PC, and gives the other PC its bar height and screen.
+- Both need this version or newer, and each is updated from its own tray. A tunnel should point at the PC that runs everything.
+- The link is an address, so the always-on PC needs a fixed one on the WiFi.
+
 ### Updating and restarting
 
 - The tray menu has **Update** and **Restart**. Update asks first, downloads, checks the download, swaps the exe and starts the new one. The running timer carries on.
@@ -140,6 +152,7 @@ Items from Elvanto or a PDF that start before the service does count down to a t
 | `adjust` | `seconds` |
 | `take-plan` | `id` of the service: accept the plan that changed after it started |
 | `elvanto` | `on`, `address`, `place`. Only from the PC itself |
+| `display-gone` | `{}`: the linked PC no longer shows the bar |
 | `pause`, `resume`, `clear` (hides the countdown), `show`, `end` (ends the service), `undo`, `report-start`, `report-stop` | `{}` |
 | `settings` | `screen` (0 for automatic, otherwise 1-based), `height` (percent) |
 
@@ -158,6 +171,7 @@ python3 test/load_test.py /tmp/srv /path/to/chrome real.pdf     # print what it 
 python3 test/log_page_test.py /tmp/srv /path/to/chrome          # the service report page
 python3 test/section_test.py /tmp/srv /path/to/chrome           # the running order and its two clocks
 python3 test/elvanto_test.py /tmp/srv /path/to/chrome          # reading Elvanto, against a stand-in
+python3 test/link_test.py /tmp/srv /path/to/chrome             # one PC showing the bar for another
 # How fast the bar reacts, under wine (needs python-xlib)
 test/speed_test.sh BackstageTimer.exe
 # The exe under wine (Linux, optional)
@@ -172,6 +186,7 @@ Reuben confirmed on 27 December 2026 that the bar ticks every second. Before the
 
 ### Not tested yet
 
+- Two real PCs linked over the church network, including Windows Firewall. Tested with the exe under wine linked to a Linux copy on the same machine.
 - Reading the real Elvanto with EastTimers. The stand-in copies the page structure noted on 29 December 2026. A plan with headings or items with no length hasn't been seen.
 - The Elvanto browser window on Windows: opening, minimising, closing on Quit and Restart, and staying signed in after a restart.
 - Update and Restart on a real PC. Tested under wine with a stand-in for GitHub, and the download alone against the real repo.

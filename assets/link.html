@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+<title>Link to another PC</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:#000;color:#fff;font:18px/1.45 Arial,Helvetica,sans-serif}
+main{max-width:560px;margin:0 auto;padding:32px 16px}
+h1{font-size:28px;margin:0 0 8px}h2{font-size:20px;margin:32px 0 8px}p{margin:0 0 16px}
+.dim{color:#a6a6a6}
+form{display:grid;gap:14px}label{display:grid;gap:6px}
+input,button{font:inherit;color:inherit;border:0;border-radius:12px;background:#2e2e2e;min-height:56px;padding:0 16px;width:100%}
+button{cursor:pointer}button:focus-visible,input:focus-visible{outline:3px solid #ff0;outline-offset:2px}
+#on{background:#006e32;font-weight:bold}
+#now{background:#1c1c1c;border-radius:12px;padding:14px 16px;margin:24px 0 0}#now.signin,#now.trouble{background:#463300;color:#ffdc8a}#now.ok{background:#0f3a20;color:#9be8b4}
+</style>
+</head>
+<body>
+<main>
+  <h1>Link to another PC</h1>
+  <p class="dim">For the backstage PC, when EastTimers runs on a PC that is always on. This one then only shows the countdown bar. Phones, services and reports are on the other one.</p>
+  <form id="form" autocomplete="off">
+    <label>Phone link of the other PC<input id="address" placeholder="192.168.1.20" spellcheck="false" required></label>
+    <button id="on">Link</button>
+    <button type="button" id="off" hidden>Unlink</button>
+  </form>
+  <p id="now" role="status" hidden></p>
+</main>
+<script>
+const $=id=>document.getElementById(id); let said='';
+async function call(address){
+  const r=await fetch('/api/link',address===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({address})});
+  if(!r.ok){said=await r.text();$('now').hidden=false;$('now').className='trouble';$('now').textContent=said;return}
+  if(address!==undefined)said='';
+  const s=await r.json();
+  if(address!==undefined||!call.done){$('address').value=s.link;call.done=true}
+  $('off').hidden=!s.link; if(said)return;
+  $('now').hidden=!s.link; $('now').className=s.linked?'ok':'trouble';
+  $('now').textContent=s.linked?'Linked. The bar on this PC now shows the timers from http://'+s.link:"Can't reach http://"+s.link+' right now. Still trying.';
+}
+$('form').onsubmit=async e=>{e.preventDefault();$('on').disabled=true;await call($('address').value);$('on').disabled=false};
+$('off').onclick=()=>call('');
+const poll=async()=>{try{await call()}catch{} setTimeout(poll,1000)};
+poll();
+</script>
+</body>
+</html>

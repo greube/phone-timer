@@ -15,10 +15,12 @@ func main() {
 	}
 	s := newStore(path)
 	defer watchElvanto(s)()
+	screens := func() []ScreenInfo { return []ScreenInfo{{1920, 1080, true}, {1920, 1080, false}} }
+	go followLink(s, screens)
 	l, p, err := listen(0)
 	if err != nil {
 		panic(err)
 	}
 	fmt.Println(p)
-	serve(l, handler(s, func() []ScreenInfo { return []ScreenInfo{{1920, 1080, true}, {1920, 1080, false}} }))
+	serve(l, handler(s, screens))
 }

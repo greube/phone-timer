@@ -126,11 +126,16 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 			view = q.Get("service")
 		}
 		_, off := now.Zone()
+		list, elsewhere := screens(), s.displayed(now)
+		if elsewhere != "" {
+			list = s.display.Screens
+		}
 		undo := int64(0) // milliseconds left to undo
 		if s.undo != nil {
 			undo = max(0, s.undoUntil.Sub(now).Milliseconds())
 		}
-		out := map[string]any{"ver": s.ver, "now": now.UnixMilli(), "tz": off, "settings": s.set, "screens": screens(),
+		out := map[string]any{"ver": s.ver, "now": now.UnixMilli(), "tz": off, "settings": s.set, "screens": list,
+			"pc": s.pc, "display": elsewhere,
 			"cues": append([]Cue{}, s.mine(view)...),
 			"view": view, "services": append([]Service{}, s.services...), "changed": s.serviceByID(view) != nil && s.serviceByID(view).Next != nil,
 			"elvanto":   s.elvantoNow,
@@ -148,6 +153,9 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 		json.NewEncoder(w).Encode(out)
 	}
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
+		if d := r.URL.Query().Get("display"); d != "" {
+			s.heard(screensFrom(d))
+		}
 		// A phone that says what it has seen is answered at the next change, so it shows at once.
 		s.mu.Lock()
 		same, ch := r.URL.Query().Get("after") == strconv.Itoa(s.ver), s.changed
@@ -212,6 +220,8 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 				return
 			}
 			err = s.setElvanto(b.ElvantoSet)
+		case "display-gone":
+			s.displayGone()
 		case "end":
 			s.finish()
 		case "report-start":
@@ -232,7 +242,41 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 		}
 		state(w, r)
 	})
-	return needLogin(mux)
+	mux.HandleFunc("GET /link", func(w http.ResponseWriter, r *http.Request) {
+		if !onThisPC(r) {
+			http.Error(w, "This page only opens on the PC itself.", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write(linkHTML)
+	})
+	link := func(w http.ResponseWriter, r *http.Request) {
+		if !onThisPC(r) || r.Method == "POST" && r.Header.Get("Content-Type") != "application/json" {
+			http.Error(w, "Link the PCs on the PC itself: right-click the tray icon.", http.StatusForbidden)
+			return
+		}
+		if r.Method == "POST" {
+			var b struct{ Address string }
+			err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&b)
+			if err == nil {
+				err = s.setLink(b.Address)
+			}
+			if err != nil {
+				http.Error(w, err.Error(), 400)
+				return
+			}
+		}
+		s.mu.Lock()
+		out := map[string]any{"link": s.link, "linked": s.linked}
+		s.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		json.NewEncoder(w).Encode(out)
+	}
+	mux.HandleFunc("GET /api/link", link)
+	mux.HandleFunc("POST /api/link", link)
+	return needLogin(whenLinked(s, mux))
 }
 
 // needLogin turns away anything that came through a Cloudflare Tunnel without a Cloudflare Access login,

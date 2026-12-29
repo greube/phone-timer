@@ -1,6 +1,6 @@
 # Elvanto on the 24/7 PC: plan
 
-Status: direction approved by Reuben on 27 December 2026. Built: the test program (`elvantotest/`), reading Elvanto, and the service picker on the phone. Not built: the backstage PC showing the bar from the 24/7 PC.
+Status: direction approved by Reuben on 27 December 2026. Built: the test program (`elvantotest/`), reading Elvanto, the service picker on the phone, and the link between the two PCs (see "Two PCs" in `HANDOFF.md`).
 
 **Why:** handle many services on different days, taken from Elvanto, without loading a PDF each time. No API access.
 **Must stay:** simple. One new control on the phone page.
@@ -19,7 +19,7 @@ Status: direction approved by Reuben on 27 December 2026. Built: the test progra
 
 ## Signing in
 
-The account needs 2FA. Reuben signs in himself, in a browser window on the 24/7 PC that has its own profile. EastTimers uses that window. It never asks for, sees or stores the password or codes, and nobody should send them to anyone. When the login runs out, phones say so and he signs in again.
+The account needs 2FA. Reuben signs in, in a browser window on the 24/7 PC that has its own profile. EastTimers uses that window. It never asks for, sees or stores the password or codes, and nobody should send them to anyone. When the login runs out, phones say so and somebody signs in again.
 
 A view-only Elvanto account is better than an admin one, because whoever can use that PC can use the login.
 
@@ -31,15 +31,14 @@ Build: `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s 
 
 ## First run, 29 December 2026
 
-On Reuben's laptop, not the 24/7 PC. He signed in, and the program read the services list and a plan, then reopened both by itself. How long the login lasts is still being timed.
+On Reuben's laptop, not the 24/7 PC. Reuben signed in, and the program read the services list and a plan, then reopened both by itself. How long the login lasts is still being timed.
 
 - The two layouts in that result file have each other's labels: the pages were opened the wrong way round. The program now refuses that.
-- Edge brought his bookmarks and an extension into the test's own profile. Sync and extensions are now switched off, not yet checked on Windows. The real reader needs the same.
+- Edge brought Reuben's bookmarks and an extension into the test's own profile. Sync and extensions are now switched off, not yet checked on Windows. The real reader needs the same.
 - Feeding answers in through a PowerShell pipe didn't work.
 
 ## Still open
 
-- **The link between the two PCs.** Until it's built, the bar only shows on the PC that runs EastTimers.
 - Which services. Assumed: every Clayton service, special ones included, no other campus.
 - Whether the 24/7 PC runs Windows, stays signed in, and is on the backstage PC's network.
 - Whether plans are edited during a service.

@@ -109,6 +109,7 @@ button:disabled{opacity:.35}
   <p class="note" id="elsewhere" hidden><span></span><button>Go to it</button></p>
   <p class="note" id="newer" hidden><span>The plan has changed in Elvanto.</span><button>Update</button></p>
   <p class="note" id="stuck" hidden></p>
+  <p class="note" id="cut" hidden>The backstage screen has lost its connection. Its countdown carries on, but won't follow changes.</p>
   <ul id="list"></ul>
   <button id="end" hidden>End service</button>
   <p id="empty" hidden>No timers yet.<br>Tap + to add one.</p>
@@ -181,6 +182,7 @@ button:disabled{opacity:.35}
 <dialog id="setup" aria-label="Display setup">
   <div class="stack">
     <h2>Display setup</h2>
+    <span class="dim" id="where" hidden></span>
     <div id="screenWrap" class="stack"><span class="dim">Which screen</span><div class="row" id="screens"></div></div>
     <span class="dim">Bar height, <span id="hNow"></span>% of the screen</span>
     <div class="row"><button id="hLess">Shorter</button><button id="hMore">Taller</button><button id="hReset">Reset</button></div>
@@ -261,6 +263,8 @@ function draw(){
   $('toast').hidden=!(g||st.undo>performance.now()-got);
   $('toastText').textContent=g?'Timer deleted':st.section?'Moved to '+(st.section.label||'Timer'):'Service ended';
 
+  $('cut').hidden=!(st.display==='off'&&st.section);
+  $('where').hidden=!st.display; $('where').textContent='On the linked backstage PC, '+(st.display==='on'?'connected':'not connected. Check that it\'s on.');
   const s=st.settings, n=st.screens.length, cur=s.screen>=1&&s.screen<=n?s.screen:Math.min(2,n);
   $('hNow').textContent=s.height; $('screenWrap').hidden=n<2;
   if(screenKey!==n+'/'+cur){
@@ -311,13 +315,14 @@ function signIn(){ // only through a Cloudflare Tunnel, when its login has run o
   say('Your login has run out. ');
   $('msg').append(el('button',{textContent:'Sign in again',onclick:()=>location.reload()}));
 }
-const lost=()=>location.protocol==='https:'?"Can't reach the backstage PC. It may be off, or this phone is offline.":"Can't reach the backstage PC. Check this phone is on the same WiFi.";
+const lost=()=>location.protocol==='https:'?"Can't reach the EastTimers PC. It may be off, or this phone is offline.":"Can't reach the EastTimers PC. Check this phone is on the same WiFi.";
 async function call(url,opt){
   if(view!==null)url+=(url.includes('?')?'&':'?')+'service='+encodeURIComponent(view);
   const n=++seq, c=new AbortController(), k=setTimeout(()=>c.abort(),5000);
   try{
     const r=await fetch(url,{...opt,headers:{...opt?.headers,'X-Requested-With':'XMLHttpRequest'},signal:c.signal,cache:'no-store'});
     if(r.status===401){signIn();return false}
+    if(r.status===410){location.href='/';return false} // the timers moved to another PC
     if(!r.ok){say(await r.text());return false}
     const j=await r.json();
     if(n>shown){shown=n;st=j;got=performance.now();if(view!==null&&st.section&&st.section.service===view)view=null;say('');draw()} // once it's on, follow along

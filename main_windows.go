@@ -335,8 +335,16 @@ func keepPace() {
 
 // findAddress can take a while on some networks, so it stays off the bar's threads.
 func (a *app) findAddress() {
-	s := addresses(a.port)[0]
+	s := a.urls()[0]
 	a.addr.Store(&s)
+}
+
+// urls is where phones go: this PC, or the one it's linked to.
+func (a *app) urls() []string {
+	if to := a.store.linkedTo(); to != "" {
+		return []string{"http://" + to}
+	}
+	return addresses(a.port)
 }
 
 func (a *app) tray(op uintptr) {
@@ -377,7 +385,7 @@ func setStartsWithWindows(on bool) {
 func (a *app) menu() {
 	m, _, _ := pCreateMenu.Call()
 	add := func(flags, id uintptr, s string) { pAppendMenu.Call(m, flags, id, up(w16(s))) }
-	urls := addresses(a.port)
+	urls := a.urls()
 	for i, u := range urls {
 		add(0, uintptr(100+i), "Open "+u)
 	}
@@ -388,7 +396,10 @@ func (a *app) menu() {
 		check = 8
 	}
 	add(check, 2, "Start with Windows")
-	add(0, 6, "Elvanto")
+	if a.store.linkedTo() == "" {
+		add(0, 6, "Elvanto")
+	}
+	add(0, 7, "Link to another PC")
 	add(0x800, 0, "")
 	add(0, 4, "Update")
 	add(0, 5, "Restart")
@@ -409,8 +420,9 @@ func (a *app) menu() {
 		go a.update()
 	case id == 5:
 		go a.restart()
-	case id == 6:
-		pShellExecute.Call(0, up(w16("open")), up(w16(fmt.Sprintf("http://localhost:%d/elvanto", a.port))), 0, 0, 1)
+	case id == 6, id == 7:
+		page := map[uintptr]string{6: "elvanto", 7: "link"}[id]
+		pShellExecute.Call(0, up(w16("open")), up(w16(fmt.Sprintf("http://localhost:%d/%s", a.port, page))), 0, 0, 1)
 	case id >= 100 && int(id-100) < len(urls):
 		pShellExecute.Call(0, up(w16("open")), up(w16(urls[id-100])), 0, 0, 1)
 	}
@@ -578,6 +590,7 @@ func main() {
 	keepPace()
 	go a.run()
 	closeElvanto := watchElvanto(a.store)
+	go followLink(a.store, a.screens)
 	go func() {
 		for range time.Tick(10 * time.Second) {
 			a.findAddress()
