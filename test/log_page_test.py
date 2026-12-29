@@ -44,12 +44,14 @@ try:
         pg.click('#go'); expect(pg.locator('#recText')).to_have_text('Recording'); expect(pg.locator('.verdict')).to_have_text('Recording now')
         pg.click('text=Back to timers'); expect(pg.locator('#report')).to_have_text('Service report, recording')
         pg.click('#add'); pg.fill('#name', '<b>Now</b>'); pg.click('#save'); pg.click('.play'); expect(pg.locator('#live')).to_be_visible()
-        pg.click('#clear'); expect(pg.locator('#toast')).to_be_visible(); pg.click('#undo'); expect(pg.locator('#live')).to_be_visible()
-        pg.click('#clear'); t0 = time.time(); expect(pg.locator('#toast')).to_be_visible(); expect(pg.locator('#toast')).to_be_hidden(timeout=9000)
+        pg.click('#clear'); expect(pg.locator('#clock')).to_have_text('Stage clear'); a = pg.inner_text('#sec'); time.sleep(1.2); assert pg.inner_text('#sec') != a
+        pg.click('#show'); expect(pg.locator('#note')).to_have_text('Stage countdown')
+        pg.click('#next'); expect(pg.locator('#toast')).to_contain_text('Service ended'); pg.click('#undo'); expect(pg.locator('#live')).to_be_visible()
+        pg.click('#next'); t0 = time.time(); expect(pg.locator('#toast')).to_be_visible(); expect(pg.locator('#toast')).to_be_hidden(timeout=9000)
         assert 4.5 < time.time() - t0 < 5.8, time.time() - t0
         pg.click('.play'); expect(pg.locator('#live')).to_be_visible()
-        pg.screenshot(path=f'{OUT}/g5.png'); pg.click('#report'); expect(pg.locator('.seg b')).to_have_text('<b>Now</b>'); expect(pg.locator('.tag')).to_have_text('On screen now')
-        assert pg.locator('option').count() == 2
+        pg.screenshot(path=f'{OUT}/g5.png'); pg.click('#report'); expect(pg.locator('.seg b')).to_have_text('<b>Now</b>'); expect(pg.locator('.tag')).to_have_text('Now')
+        assert pg.locator('option').count() == 3  # a tap after End service is a new one
         pg.screenshot(path=f'{OUT}/g3.png')
         pg.once('dialog', lambda d: d.dismiss()); pg.click('#go'); expect(pg.locator('#recText')).to_have_text('Recording')
         pg.once('dialog', lambda d: d.accept()); pg.click('#go'); expect(pg.locator('#recText')).to_have_text('Not recording')

@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// Timer is one countdown. While running it is defined by End; while paused by Left.
+// Timer is the countdown on stage. While running it is defined by End; while paused by Left.
 type Timer struct {
 	Cue    string        `json:"cue"`  // which saved timer started it
 	Kind   string        `json:"kind"` // "length" or "time"
@@ -20,6 +20,22 @@ type Timer struct {
 	End    time.Time     `json:"end"`
 	Paused bool          `json:"paused"`
 	Left   time.Duration `json:"left"`
+	Hidden bool          `json:"hidden,omitempty"` // cleared from the stage, still counting
+}
+
+// Section is the part of the service going on now. Its time runs from when it started until another one
+// starts or the service ends, whatever happens to the countdown on stage.
+type Section struct {
+	Cue     string    `json:"cue"`
+	Label   string    `json:"label"`
+	Start   time.Time `json:"start"`
+	Planned int       `json:"planned"` // seconds, 0 if it has no length
+}
+
+// before is what Undo goes back to.
+type before struct {
+	timer   *Timer
+	section *Section
 }
 
 func (t Timer) remaining(now time.Time) time.Duration {
@@ -88,13 +104,16 @@ type Settings struct {
 type saved struct {
 	Log      Current
 	Timer    *Timer
+	Section  *Section
 	Cues     []Cue
 	Settings Settings
 }
 
 type Store struct {
 	mu            sync.Mutex
-	timer, undo   *Timer
+	timer         *Timer
+	section       *Section
+	undo          *before
 	undoUntil     time.Time
 	cues          []Cue
 	set           Settings
@@ -105,6 +124,7 @@ type Store struct {
 	changed       chan struct{} // closed at the next change
 	unsaved       []byte
 	taps          []logged // waiting to be written to the log
+	service       []Tap    // everything tapped in the service being logged
 	cur           Current
 	fileMu        sync.Mutex // held while writing the file
 	now           func() time.Time
@@ -130,6 +150,14 @@ func newStore(path string) *Store {
 			if v.Timer != nil && v.Timer.remaining(s.now()) > -2*time.Hour {
 				s.timer = v.Timer
 			}
+			s.section = v.Section
+			if t := s.timer; t != nil && s.section == nil { // saved by a version without sections
+				s.section = &Section{Cue: t.Cue, Label: t.Label, Start: s.now()}
+			}
+			if !s.going(s.now()) {
+				s.section = nil
+			}
+			s.service, _ = s.readLog(s.cur.ID)
 		}
 	}
 	return s
@@ -154,7 +182,7 @@ func (s *Store) save() {
 	if s.path == "" {
 		return
 	}
-	s.unsaved, _ = json.Marshal(saved{Log: s.cur, Timer: s.timer, Cues: s.cues, Settings: s.set})
+	s.unsaved, _ = json.Marshal(saved{Log: s.cur, Timer: s.timer, Section: s.section, Cues: s.cues, Settings: s.set})
 	go s.flush()
 }
 
@@ -232,6 +260,9 @@ func (s *Store) saveCue(c Cue, index int) error {
 			s.note(e)
 		}
 		s.cues[i] = c
+		if sec := s.section; sec != nil && sec.Cue == c.ID {
+			sec.Label = c.Label
+		}
 		// If it's on screen right now, the edit shows straight away.
 		if t := s.timer; t != nil && t.Cue == c.ID {
 			t.Label = c.Label
@@ -244,6 +275,8 @@ func (s *Store) saveCue(c Cue, index int) error {
 			} else if c.Kind == "length" && old.Kind == "time" {
 				t.Kind, t.End = "length", now.Add(time.Duration(c.Seconds)*time.Second)
 			}
+		} else if t == nil && c != old && s.section != nil && s.section.Cue == c.ID { // it had no length until now
+			s.timer, _ = newTimer(c, now)
 		}
 	} else {
 		if len(s.cues) >= maxCues {
@@ -331,6 +364,20 @@ func (s *Store) moveCue(id string, by int) {
 	}
 }
 
+func newTimer(c Cue, now time.Time) (*Timer, error) {
+	t := &Timer{Cue: c.ID, Kind: c.Kind, Label: c.Label, End: now.Add(time.Duration(c.Seconds) * time.Second)}
+	if c.Kind == "time" {
+		var err error
+		if t.End, err = finishAt(c.At, now); err != nil {
+			return nil, err
+		}
+	} else if c.Seconds == 0 {
+		return nil, nil
+	}
+	return t, nil
+}
+
+// start moves the service on to a section, and starts its countdown on stage if it has a length.
 func (s *Store) start(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -339,23 +386,20 @@ func (s *Store) start(id string) error {
 		return errors.New("That timer was deleted")
 	}
 	c, now := s.cues[i], s.now()
-	if c.Kind == "length" && c.Seconds == 0 {
-		return errors.New("That one has no length yet")
+	if sec := s.section; sec != nil && sec.Cue == id && now.Sub(sec.Start) < 2*time.Second {
+		return nil // two phones tapped it together
 	}
-	t := &Timer{Cue: c.ID, Kind: c.Kind, Label: c.Label, End: now.Add(time.Duration(c.Seconds) * time.Second)}
-	if c.Kind == "time" {
-		var err error
-		if t.End, err = finishAt(c.At, now); err != nil {
-			return err
-		}
+	t, err := newTimer(c, now)
+	if err != nil {
+		return err
 	}
 	tap := Tap{Do: "start", Cue: c.ID, Label: c.Label, Set: c.Seconds, Planned: c.planned()}
 	if c.Kind == "time" {
 		tap.Finish = t.End
 	}
 	s.note(tap)
-	s.undo, s.undoUntil = s.timer, now.Add(undoFor) // a mis-tap can be taken back
-	s.timer = t
+	s.undo, s.undoUntil = &before{s.timer, s.section}, now.Add(undoFor) // a mis-tap can be taken back
+	s.timer, s.section = t, &Section{Cue: c.ID, Label: c.Label, Start: now, Planned: c.planned()}
 	s.addressUntil, s.identifyUntil = time.Time{}, time.Time{}
 	s.save()
 	return nil
@@ -401,23 +445,47 @@ func (s *Store) pause(on bool) {
 	s.save()
 }
 
-func (s *Store) clear() {
+// hide takes the countdown off the stage, or puts it back. The section carries on either way.
+func (s *Store) hide(on bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.timer != nil {
-		s.note(Tap{Do: "clear"})
-		s.undo, s.undoUntil = s.timer, s.now().Add(undoFor)
+	if s.timer == nil || s.timer.Hidden == on {
+		return
 	}
-	s.timer = nil
+	s.timer.Hidden = on
+	s.note(Tap{Do: map[bool]string{true: "hide", false: "show"}[on]})
 	s.save()
+}
+
+// finish ends the service: the section stops, and the stage is cleared.
+func (s *Store) finish() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.section == nil && s.timer == nil {
+		return
+	}
+	s.note(Tap{Do: "finish"})
+	s.cur.Ended = true
+	s.undo, s.undoUntil = &before{s.timer, s.section}, s.now().Add(undoFor)
+	s.timer, s.section = nil, nil
+	s.save()
+}
+
+// going says whether the section, or its countdown, could still be under way rather than forgotten.
+func (s *Store) going(now time.Time) bool {
+	return s.timer != nil && s.timer.remaining(now) >= -quiet ||
+		s.section != nil && now.Sub(s.section.Start) < quiet+time.Duration(s.section.Planned)*time.Second
 }
 
 func (s *Store) restore() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.undo != nil && s.now().Before(s.undoUntil.Add(time.Second)) { // a second more, for a tap already on its way
+		if s.section == nil { // the service had been ended
+			s.cur.Ended = false
+		}
 		s.note(Tap{Do: "undo"})
-		s.timer, s.undo = s.undo, nil
+		s.timer, s.section, s.undo = s.undo.timer, s.undo.section, nil
 		s.save()
 	}
 }
@@ -470,7 +538,7 @@ func nextSecond(left time.Duration) time.Duration {
 func (s *Store) wait() time.Duration {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.timer == nil || s.timer.Paused {
+	if s.timer == nil || s.timer.Paused || s.timer.Hidden {
 		return time.Second
 	}
 	return nextSecond(s.timer.remaining(s.now()))
@@ -491,7 +559,7 @@ func (s *Store) frameIn(d time.Duration, address string) (Frame, Settings) {
 	defer s.mu.Unlock()
 	now := s.now().Add(d)
 	switch {
-	case s.timer != nil:
+	case s.timer != nil && !s.timer.Hidden:
 		txt, over := clock(s.timer.remaining(now))
 		m := "run"
 		if over {

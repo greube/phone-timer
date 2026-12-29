@@ -8,8 +8,9 @@ import (
 
 // Tap is one thing that happened, as written in the log. Taps are only ever added.
 type Tap struct {
-	At      time.Time `json:"t"`
-	Do      string    `json:"do"` // open, start, adjust, pause, resume, clear, undo, edit, load, stop, end
+	At time.Time `json:"t"`
+	Do string    `json:"do"` // open, start, adjust, pause, resume, hide, show, undo, edit, load, finish, stop, end.
+	// clear is from before sections, when clearing the stage also ended the segment
 	Cue     string    `json:"cue,omitempty"`
 	Label   string    `json:"label,omitempty"`
 	Planned int       `json:"planned,omitempty"` // start: seconds on the run sheet, or as set if it isn't on one
@@ -52,6 +53,9 @@ type Segment struct {
 	Unknown bool      `json:"unknown,omitempty"` // never stopped, so nobody knows how long it took
 	Result  string    `json:"result"`            // over, ok, under, or empty
 	Says    string    `json:"says"`              // the result in words
+	cue     string
+	since   time.Time // the part going on now started here
+	prior   int       // seconds of the parts before it
 }
 
 type Line struct {
@@ -170,12 +174,22 @@ func readTaps(taps []Tap) (runs []run, lines []Line, sheet *Sheet) {
 				n.notes = append(n.notes, "Set to "+span(t.Set)+" before it started")
 			}
 			if t.Hand {
-				n.notes = append(n.notes, "Already on screen when the report started")
+				n.notes = append(n.notes, "Already going when the report started")
 			}
 			runs = append(runs, n)
 		case "stop":
 			stop(t.At)
 			say(t.At, "note", "Report stopped")
+		case "finish":
+			stop(t.At)
+			say(t.At, "note", "Service ended")
+		case "hide", "show":
+			if r != nil && t.Do == "hide" {
+				say(t.At, "change", "%s: stage cleared", called(r.first.Label))
+				r.notes = append(r.notes, "Stage cleared at "+hm(t.At))
+			} else if r != nil {
+				say(t.At, "change", "%s: back on stage", called(r.first.Label))
+			}
 		case "clear", "end":
 			if r == nil {
 				break
@@ -184,13 +198,15 @@ func readTaps(taps []Tap) (runs []run, lines []Line, sheet *Sheet) {
 			if t.Do == "clear" {
 				say(t.At, "stop", "%s stopped", called(r.first.Label))
 			}
-		case "undo": // take back the last start or clear
+		case "undo": // take back the last start, or the end
 			n := len(runs)
-			if r != nil && n > 1 {
+			if r != nil {
 				lines[r.line].Text += " (undone)"
 				lines[r.line].Kind = "ignored"
 				runs = runs[:n-1]
-				runs[n-2].open = true
+				if n > 1 && runs[n-2].end.Equal(r.start) {
+					runs[n-2].open = true
+				}
 			} else if r == nil && n > 0 {
 				runs[n-1].open = true
 			}
@@ -199,7 +215,7 @@ func readTaps(taps []Tap) (runs []run, lines []Line, sheet *Sheet) {
 			}
 		case "pause", "resume":
 			if r != nil {
-				say(t.At, "change", "%s %sd", called(r.first.Label), t.Do)
+				say(t.At, "change", "%s: countdown %sd", called(r.first.Label), t.Do)
 				if t.Do == "pause" {
 					r.notes = append(r.notes, "Paused at "+hm(t.At))
 				}
@@ -349,6 +365,7 @@ func workOut(taps []Tap, now time.Time, running bool) ServiceLog {
 		if j, ok := row[r.first.Cue]; ok { // back to an earlier one
 			g := &out.Segments[j]
 			parts[r.first.Cue]++
+			g.prior, g.since = g.Took, r.start
 			g.Took += took
 			g.Over += took
 			g.Running, g.Unknown = r.open && running, r.open && !running
@@ -360,7 +377,7 @@ func workOut(taps []Tap, now time.Time, running bool) ServiceLog {
 			continue
 		}
 		g := Segment{Label: called(r.first.Label), Start: r.start, Planned: r.first.Planned, Took: took, Over: took - r.first.Planned,
-			Notes: r.notes, Running: r.open && running, Unknown: r.open && !running}
+			Notes: r.notes, Running: r.open && running, Unknown: r.open && !running, cue: r.first.Cue, since: r.start}
 		if !r.first.Finish.IsZero() && r.first.Planned == 0 {
 			g.Until = hm(r.first.Finish)
 			g.Over = secs(end.Sub(r.first.Finish))
@@ -420,10 +437,12 @@ func (l *ServiceLog) sumUp(recording bool) {
 		case g.Unknown:
 			g.Says, lost = "Not stopped", true
 		case g.Running:
-			g.Result, g.Says = "live", "On screen now"
-			if g.Over > 0 {
+			g.Result, g.Says = "live", "Now"
+			if g.Over > 0 && (g.Planned > 0 || g.Until != "") {
 				g.Result, g.Says = "over", span(g.Over)+" over so far"
 			}
+		case g.Planned == 0 && g.Until == "": // no length to compare with
+			g.Says = "Took " + span(g.Took)
 		default:
 			g.Result, g.Says = judge(g.Over)
 			if !g.Before && g.Until == "" {

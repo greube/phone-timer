@@ -88,7 +88,7 @@ function draw(s){
   }
   const main=s.segments.filter(g=>!g.before), before=s.segments.filter(g=>g.before);
   if(main.length)out.push(section('During the service',el('ul',{},...main.map(segment))));
-  else if(!before.length)out.push(el('p',{textContent:'No segments yet.'}));
+  else if(!before.length)out.push(el('p',{textContent:'No sections yet.'}));
   if(s.missed&&!s.recording)out.push(section('No timer started',el('p',{textContent:s.missed.join(', ')})));
   if(before.length)out.push(section('Before the service',el('ul',{},...before.map(segment))));
   if(s.lines.length)out.push(section('What happened',el('ol',{id:'what'},...s.lines.map(l=>el('li',{className:l.kind},el('time',{textContent:clock(l.t,true)}),el('span',{textContent:l.text}))))));

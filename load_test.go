@@ -35,9 +35,10 @@ func TestLoadPlan(t *testing.T) {
 	if names(s) != "Mine,Welcome all,Worship,Message,Pray,Last" || s.cues[1].Seconds != 270 {
 		t.Fatal(s.cues)
 	}
-	if s.start(s.cues[4].ID) == nil || s.timer != nil {
-		t.Error("started an item with no length")
+	if s.start(s.cues[4].ID) != nil || s.timer != nil || s.section.Label != "Pray" {
+		t.Error("an item with no length should start its section and leave the stage empty")
 	}
+	s.finish()
 
 	// Saving without a change isn't an edit; a new length is.
 	w := s.cues[2]

@@ -60,20 +60,20 @@ try:
         pg.click('text=News'); expect(pg.locator('#clock')).to_have_text('01:25')
         pg.click('text="+1 min"'); expect(pg.locator('#clock')).to_have_text('02:24')
 
-        # An item with no length asks for one instead of starting, and can stay without.
-        pg.click('[aria-label="Set a length for Pray"]'); expect(pg.locator('#mins')).to_have_value('')
+        # An item with no length can be given one, or stay without.
+        pg.click('[aria-label="Edit Pray"]'); expect(pg.locator('#mins')).to_have_value('')
         pg.screenshot(path=f'{OUT}/l4.png'); pg.click('#save'); expect(pg.locator('#editor')).to_be_hidden()
         assert ['Pray', 'No length'] in rows('.play') and pg.inner_text('#label') == 'News'
-        pg.click('[aria-label="Set a length for Pray"]'); pg.click('#more'); expect(pg.locator('#mins')).to_have_value('1'); pg.click('#save')
+        pg.click('[aria-label="Edit Pray"]'); pg.click('#more'); expect(pg.locator('#mins')).to_have_value('1'); pg.click('#save')
         expect(pg.locator('#editor')).to_be_hidden()
 
         # Loading again adds the plan's version beside the edited one, and leaves the countdown alone.
-        pick(sheet); pg.click('#loadGo'); expect(pg.locator('.play')).to_have_count(11)
+        pick(sheet); pg.click('#loadGo'); expect(pg.locator('#list li')).to_have_count(11)
         assert pg.inner_text('#label') == 'News'
         assert sorted(r[1] for r in rows('.play') if r[0] == 'Pray') == ['1 min', 'No length']
 
         pick(os.path.join(HERE, 'phone_test.py')); assert pg.inner_text('#loadTitle') == "Couldn't read that file"
-        pg.screenshot(path=f'{OUT}/l5.png'); pg.click('#loadNo'); expect(pg.locator('.play')).to_have_count(11)
+        pg.screenshot(path=f'{OUT}/l5.png'); pg.click('#loadNo'); expect(pg.locator('#list li')).to_have_count(11)
         assert not errors, errors
         print('ok')
 finally:
