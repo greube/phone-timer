@@ -160,6 +160,8 @@ Reuben confirmed on 27 December 2026 that the bar ticks every second. Before the
 
 On 29 December 2026 Windows 11's Smart App Control blocked `BackstageTimer.exe` on Reuben's laptop (Code Integrity events 3077 and 3033), because the exe isn't signed. It has no exception for a single app. `ElvantoTest.exe` isn't signed either but was let through, so don't count on that. A PC with it switched on needs a signed exe. If an update is blocked, `update` puts the old exe back.
 
+SignPath Foundation signs open-source projects for free, but not one like this yet. [Its terms](https://signpath.org/terms) want an open-source licence, a published release, an automated build and "a certain verifiable reputation". Reuben chose to switch Smart App Control off on his laptop instead.
+
 ## Dropped
 
 Using the Elvanto API (no access), and following Elvanto Live with a browser add-on.
