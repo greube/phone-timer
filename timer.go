@@ -146,6 +146,7 @@ type Store struct {
 	elvanto       ElvantoSet
 	elvantoNow    ElvantoNow
 	elvantoWake   chan struct{}
+	elvantoLog    []string // what happened, to work out what went wrong
 	set           Settings
 	pc            string // tells one running copy from another, so a PC can't be linked to itself
 	link          string // the PC whose timers this one shows, or "" for its own

@@ -428,6 +428,8 @@ func (a *app) menu() {
 	}
 }
 
+func elevated() bool { return windows.GetCurrentProcessToken().IsElevated() }
+
 func (a *app) quit() {
 	a.tray(2)
 	pPostQuit.Call(0)

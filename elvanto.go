@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"errors"
@@ -12,10 +13,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/remote"
 )
 
 // This file reads services from Elvanto's own pages, in a browser window that a person signed in to.
@@ -147,23 +150,27 @@ func watchElvanto(s *Store) (stop func()) {
 }
 
 type watcher struct {
-	s     *Store
-	set   ElvantoSet
-	base  *url.URL
-	tab   context.Context // nil while there's no browser
-	shut  context.CancelFunc
-	shown bool
+	s      *Store
+	set    ElvantoSet
+	base   *url.URL
+	tab    context.Context // nil while there's no browser
+	shut   context.CancelFunc
+	shown  bool
+	fresh  bool // just opened, on the services list or its sign-in page
+	failed bool // it didn't open last time either
 }
 
 var (
 	errSignIn = errors.New("sign in")
 	errOpen   = errors.New("The browser didn't open. If an Elvanto window is still open from before, close it")
+	errAdmin  = errors.New("The browser won't open while EastTimers runs as administrator. Quit it, then open it normally")
 )
 
 // round reads everything once and says how long to wait before the next.
 func (w *watcher) round(ctx context.Context) time.Duration {
 	err := w.read(ctx)
 	for errors.Is(err, errSignIn) && ctx.Err() == nil {
+		w.note("Waiting for somebody to sign in")
 		w.s.elvantoSays("signin", "Elvanto needs somebody to sign in, in the browser window on the PC")
 		w.window(true)
 		if !w.signedIn(ctx) {
@@ -175,15 +182,18 @@ func (w *watcher) round(ctx context.Context) time.Duration {
 	case ctx.Err() != nil:
 		return 0
 	case err != nil:
+		w.note("Trouble: %v. Browser still open: %v", err, w.tab != nil && w.tab.Err() == nil)
 		w.s.elvantoSays("trouble", "Couldn't read Elvanto. "+err.Error())
 		if w.tab != nil && w.tab.Err() != nil {
 			w.close()
 		}
-		if errors.Is(err, errOpen) {
+		if errors.Is(err, errOpen) && !w.failed { // an old copy may still be closing its window
+			w.failed = true
 			return 30 * time.Second
 		}
 		return dayOf
 	}
+	w.failed = false
 	w.window(false)
 	w.s.elvantoSays("ok", "")
 	w.s.mu.Lock()
@@ -229,22 +239,79 @@ func (w *watcher) open(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	opts := []chromedp.ExecAllocatorOption{chromedp.ExecPath(exe), chromedp.NoFirstRun, chromedp.NoDefaultBrowserCheck,
-		chromedp.UserDataDir(filepath.Join(dir, "EastTimers", "elvanto")),              // its own profile, apart from anyone's normal browsing
-		chromedp.Flag("disable-sync", true), chromedp.Flag("disable-extensions", true), // Edge can bring in the Windows user's own
-		chromedp.Flag("disable-renderer-backgrounding", true), chromedp.Flag("disable-background-timer-throttling", true), // it works minimised
-		chromedp.Flag("disable-backgrounding-occluded-windows", true)}
-	if os.Getenv("TEST_BROWSER") != "" {
-		opts = append(opts, chromedp.NoSandbox, chromedp.Headless)
-	}
-	alloc, stop := chromedp.NewExecAllocator(context.WithoutCancel(ctx), opts...)
-	tab, stopTab := chromedp.NewContext(alloc)
-	w.tab, w.shut, w.shown = tab, func() { stopTab(); stop() }, true
-	if err := chromedp.Do(tab); err != nil {
+	w.note("Opening %s. As administrator: %v", exe, elevated())
+	// The first way is exactly how the test program opened Edge, which worked. The second talks to it over
+	// a local port instead of a pipe, in case something on this PC cuts the pipe.
+	for _, port := range []bool{false, true} {
+		var said bytes.Buffer
+		out := &locked{w: &said}
+		opts := []chromedp.ExecAllocatorOption{chromedp.ExecPath(exe), chromedp.NoFirstRun, chromedp.NoDefaultBrowserCheck,
+			chromedp.UserDataDir(filepath.Join(dir, "EastTimers", "elvanto")), // its own profile, apart from anyone's normal browsing
+			chromedp.CombinedOutput(out)}
+		if port {
+			opts = append(opts, remote.WebSocket)
+		}
+		if os.Getenv("TEST_BROWSER") != "" {
+			opts = append(opts, chromedp.NoSandbox, chromedp.Headless)
+		}
+		alloc, stop := chromedp.NewExecAllocator(context.WithoutCancel(ctx), opts...)
+		tab, stopTab := chromedp.NewContext(alloc)
+		w.tab, w.shut, w.shown = tab, func() { stopTab(); stop() }, true
+		err = chromedp.Do(tab, chromedp.Navigate(w.base.String()+"/admin/services/"))
+		if err == nil {
+			w.fresh = true
+			w.note("It opened. Over a port: %v", port)
+			return nil
+		}
+		c := chromedp.FromContext(tab)
+		w.note("Over a port: %v. Browser running: %v. %v", port, c != nil && c.Browser != nil && tab.Err() == nil, err)
+		out.mu.Lock()
+		w.note("It said: %s", said.String())
+		out.mu.Unlock()
+		if c != nil && c.Browser != nil && tab.Err() == nil { // the browser is fine, the page isn't
+			return fmt.Errorf("The page didn't open. %w", err)
+		}
 		w.close()
-		return errOpen
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 	}
-	return nil
+	if elevated() {
+		return errAdmin
+	}
+	return errOpen
+}
+
+// locked lets the browser's output be kept while it's still writing. Only the start matters.
+type locked struct {
+	mu sync.Mutex
+	w  *bytes.Buffer
+}
+
+func (l *locked) Write(b []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.w.Len() < 4<<10 {
+		l.w.Write(b)
+	}
+	return len(b), nil
+}
+
+// note keeps what happened, for the details on the setup page. Nothing from inside Elvanto's pages goes in.
+func (w *watcher) note(format string, args ...any) {
+	s := fmt.Sprintf(format, args...)
+	if home, err := os.UserHomeDir(); err == nil {
+		s = strings.ReplaceAll(s, home, "~")
+	}
+	if w.base != nil {
+		s = strings.ReplaceAll(s, w.base.Host, "(elvanto)")
+	}
+	w.s.mu.Lock()
+	defer w.s.mu.Unlock()
+	w.s.elvantoLog = append(w.s.elvantoLog, w.s.now().Format("2 Jan 15:04:05  ")+s)
+	if n := len(w.s.elvantoLog); n > 200 {
+		w.s.elvantoLog = w.s.elvantoLog[n-200:]
+	}
 }
 
 // close shuts the browser gently, so it keeps the login.
@@ -341,6 +408,7 @@ func (w *watcher) signedIn(ctx context.Context) bool {
 			return false
 		}
 		if at, err := look[where](ctx, w, "where"); err == nil && at.Host == w.base.Host && !at.SignIn {
+			w.note("Signed in, at %s", at.Path)
 			return true
 		}
 	}
@@ -353,6 +421,10 @@ func visit[T any](ctx context.Context, w *watcher, path, what string, ready func
 	to, err := w.base.Parse(path)
 	if err != nil || to.Host != w.base.Host || to.Scheme != w.base.Scheme || !strings.HasPrefix(to.Path, "/admin/services/") {
 		return none, errors.New("A link went somewhere unexpected")
+	}
+	if w.fresh && path == "/admin/services/" { // loading it again could wipe what somebody is typing
+		w.fresh = false
+		return until(ctx, w, what, ready)
 	}
 	if !pause(ctx, breathe) {
 		return none, ctx.Err()
@@ -377,6 +449,7 @@ func until[T any](ctx context.Context, w *watcher, what string, ready func(T) bo
 			continue // between pages
 		}
 		if at.Host != w.base.Host || at.SignIn {
+			w.note("A sign-in page, at %s", at.Path)
 			return none, errSignIn
 		}
 		if v, err := look[T](ctx, w, what); err == nil && ready(v) {
@@ -431,6 +504,7 @@ func (w *watcher) read(ctx context.Context) error {
 	if len(found) == 0 {
 		return fmt.Errorf("It has no services at %q in the next 4 weeks. Check the location, and that the Elvanto window shows Upcoming Services", w.set.Place)
 	}
+	w.note("Found %d services", len(found))
 	w.s.takeServices(found) // the list shows at once; the plans follow
 	for i, v := range found {
 		p, err := visit(ctx, w, plans[i], "plan", func(p planPage) bool { return p.Ready })

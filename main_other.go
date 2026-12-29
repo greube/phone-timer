@@ -7,6 +7,8 @@ import (
 	"os"
 )
 
+func elevated() bool { return false }
+
 // Not a product: lets the phone page be tested away from Windows.
 func main() {
 	path := "" // give one to keep the list and the service log

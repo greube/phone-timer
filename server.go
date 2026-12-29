@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -69,6 +70,18 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Write(bytes.Replace(elvantoHTML, []byte("/*SET*/null"), set, 1)) // Marshal escapes < and >
+	})
+	mux.HandleFunc("GET /elvanto/details", func(w http.ResponseWriter, r *http.Request) {
+		if !onThisPC(r) {
+			http.Error(w, "This page only opens on the PC that runs EastTimers.", http.StatusForbidden)
+			return
+		}
+		s.mu.Lock()
+		all := strings.Join(s.elvantoLog, "\n")
+		s.mu.Unlock()
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		fmt.Fprintln(w, all)
 	})
 	// The list of services, or one of them worked out.
 	mux.HandleFunc("GET /api/log", func(w http.ResponseWriter, r *http.Request) {

@@ -104,6 +104,7 @@ Items from Elvanto or a PDF that start before the service does count down to a t
 
 - Set up from the tray: **Elvanto**. The page only opens on the PC itself, never on a phone or through a tunnel.
 - The person signs in, in a browser window with its own profile (`%LocalAppData%\EastTimers\elvanto`). The program never sees the password or codes. It opens the services list and the plans, and turns the list's pages. It types nothing and presses nothing else.
+- If the browser won't open, it tries a second way (a local port instead of a pipe). The setup page then shows why, with **Show the details**. On 29 December 2026 the window opened and vanished on Reuben's laptop; the cause isn't known yet.
 - It reads the next 4 weeks at the chosen location every 15 minutes, or every 5 on the day of a service.
 - With no services, the phone page is as it was. With some, the title is the service: tap it to pick another. It opens on the one going on, or the next: from an hour before it starts until it's ended, or 4 hours after its start.
 - Each service has its own timers, and its own report. **Other timers** holds the ones that aren't from Elvanto, including a loaded PDF.

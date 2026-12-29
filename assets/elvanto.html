@@ -16,7 +16,7 @@ input,button{font:inherit;color:inherit;border:0;border-radius:12px;background:#
 button{cursor:pointer}button:focus-visible,input:focus-visible{outline:3px solid #ff0;outline-offset:2px}
 #on{background:#006e32;font-weight:bold}
 #now{background:#1c1c1c;border-radius:12px;padding:14px 16px;margin:24px 0 0}#now.signin,#now.trouble{background:#463300;color:#ffdc8a}#now.ok{background:#0f3a20;color:#9be8b4}
-ul{list-style:none;margin:0;padding:0}li{padding:10px 0;border-bottom:1px solid #2e2e2e}
+a{color:#a9d0ff}#more{margin:12px 0 0}ul{list-style:none;margin:0;padding:0}li{padding:10px 0;border-bottom:1px solid #2e2e2e}
 </style>
 </head>
 <body>
@@ -30,6 +30,7 @@ ul{list-style:none;margin:0;padding:0}li{padding:10px 0;border-bottom:1px solid 
     <button type="button" id="off">Disconnect</button>
   </form>
   <p id="now" role="status" hidden></p>
+  <p id="more" hidden><a href="/elvanto/details" target="_blank">Show the details</a></p>
   <section id="list" hidden><h2>Services found</h2><ul></ul></section>
 </main>
 <script>
@@ -48,6 +49,7 @@ function show(st){
   $('now').hidden=!set.on; $('now').className=e.state;
   $('now').textContent={reading:'Opening Elvanto…',ok:'Connected. Last read '+new Date(e.read).toLocaleTimeString('en-AU',{hour:'numeric',minute:'2-digit'})+'. You can minimise the Elvanto window, but leave it open.',
     signin:'Sign in to Elvanto in the browser window that opened, including your 2FA code. Tick the box to stay signed in, if there is one. This page carries on by itself.'}[e.state]||e.says;
+  $('more').hidden=!set.on||e.state!=='trouble';
   $('list').hidden=!st.services.length;
   $('list').lastElementChild.replaceChildren(...st.services.map(v=>Object.assign(document.createElement('li'),{textContent:new Date(v.date+'T'+v.at).toLocaleString('en-AU',{weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})+'  '+v.name})));
 }
