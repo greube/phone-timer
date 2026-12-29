@@ -41,7 +41,7 @@ func TestLogWholeService(t *testing.T) {
 	now := ten.Add(-30 * time.Minute)
 	s := logStore(t, &now)
 	at := func(sec int) { now = ten.Add(time.Duration(sec) * time.Second) }
-	s.loadPlan(sunday("10:00:00", PlanItem{"Welcome", 180, "10:00:00", ""}, PlanItem{"Preaching", 1800, "10:03:00", ""}, PlanItem{"Close", 60, "10:33:00", ""}))
+	s.loadPlan(sunday("10:00:00", PlanItem{Label: "Welcome", Seconds: 180, At: "10:00:00"}, PlanItem{Label: "Preaching", Seconds: 1800, At: "10:03:00"}, PlanItem{Label: "Close", Seconds: 60, At: "10:33:00"}))
 	if len(s.logs()) != 0 {
 		t.Error("loading alone opened a log")
 	}
@@ -86,14 +86,14 @@ func TestLogSplitsServices(t *testing.T) {
 	s := logStore(t, &now)
 	step := func(d time.Duration) { now = now.Add(d) }
 	s.saveCue(Cue{ID: "x", Kind: "length", Seconds: 600}, -1)
-	s.loadPlan(sunday("09:00:00", PlanItem{"A", 60, "09:00:00", ""}))
+	s.loadPlan(sunday("09:00:00", PlanItem{Label: "A", Seconds: 60, At: "09:00:00"}))
 	s.start("x")
 	step(time.Minute)
-	s.loadPlan(sunday("09:00:00", PlanItem{"A", 90, "09:00:00", ""})) // the same service, updated
+	s.loadPlan(sunday("09:00:00", PlanItem{Label: "A", Seconds: 90, At: "09:00:00"})) // the same service, updated
 	s.start("x")
 	one(t, s, 1)
 	step(time.Minute)
-	s.loadPlan(sunday("11:00:00", PlanItem{"A", 60, "11:00:00", ""})) // the next one, while this one finishes
+	s.loadPlan(sunday("11:00:00", PlanItem{Label: "A", Seconds: 60, At: "11:00:00"})) // the next one, while this one finishes
 	s.adjust(60)
 	step(time.Minute)
 	first := s.logs()[0]

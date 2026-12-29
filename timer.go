@@ -64,6 +64,9 @@ type Cue struct {
 
 // planned is what the service run said, or the timer's own length if it isn't from one.
 func (c Cue) planned() int {
+	if c.Kind == "time" && c.From.Until != "" { // it has a time to be done by, not a length
+		return 0
+	}
 	if c.From.Seconds > 0 {
 		return c.From.Seconds
 	}
@@ -82,6 +85,7 @@ type PlanItem struct {
 	Label   string `json:"label"`
 	Seconds int    `json:"seconds"`
 	At      string `json:"at,omitempty"`    // planned start, 10:00:00
+	Until   string `json:"until,omitempty"` // for something before the service: when it has to be done
 	Songs   string `json:"songs,omitempty"` // what a song set is made of, "One · Two · Three"
 }
 
@@ -244,12 +248,15 @@ func (s *Store) flush() {
 
 // finishAt picks which 10:00 is meant: one up to an hour ago (already running over), else the next one.
 func finishAt(hhmm string, now time.Time) (time.Time, error) {
-	c, err := time.Parse("15:04", hhmm)
+	c, err := time.Parse(time.TimeOnly, hhmm)
+	if err != nil {
+		c, err = time.Parse("15:04", hhmm)
+	}
 	if err != nil {
 		return time.Time{}, errors.New("Pick a finish time")
 	}
 	at := func(day int) time.Time {
-		return time.Date(now.Year(), now.Month(), now.Day()+day, c.Hour(), c.Minute(), 0, 0, now.Location())
+		return time.Date(now.Year(), now.Month(), now.Day()+day, c.Hour(), c.Minute(), c.Second(), 0, now.Location())
 	}
 	for d := -1; d <= 1; d++ {
 		if t := at(d); now.Sub(t) <= time.Hour {
@@ -349,7 +356,11 @@ func (s *Store) loadPlan(items []PlanItem, sheet *Sheet) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.place(items, ""); err != nil {
+	begins := ""
+	if sheet != nil {
+		begins = sheet.At
+	}
+	if err := s.place(items, "", begins); err != nil {
 		return err
 	}
 	s.noteSheet(sheet)

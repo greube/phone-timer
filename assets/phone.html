@@ -201,8 +201,8 @@ function clock(ms){
 const length=s=>Math.floor(s/60)+(s%60?':'+String(s%60).padStart(2,'0'):'');
 function when(c){
   if(c.kind==='length')return c.seconds?length(c.seconds)+' min':'No length';
-  const [h,m]=c.at.split(':');
-  return 'Until '+(h%12||12)+':'+m+(h<12?' am':' pm');
+  const [h,m,s]=c.at.split(':');
+  return 'Until '+(h%12||12)+':'+m+(+s?':'+s:'')+(h<12?' am':' pm');
 }
 function el(tag,props,...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
 const PEN='<svg viewBox="0 0 24 24"><path d="M4 20l1-4L16.500 4.500a2.100 2.100 0 0 1 3 3L8 19z"/></svg>';
@@ -224,7 +224,7 @@ function draw(){
     $('track').hidden=!plan; if(plan)$('track').firstElementChild.style.width=Math.min(100,took/plan*100)+'%';
     // The countdown on stage.
     const [txt,over]=on?clock(t.paused?t.left:t.left-(performance.now()-got)):['Stage clear'];
-    $('clock').textContent=txt; $('note').textContent=!t?'This section has no countdown':!on?'The section is still being timed':t.paused?'Stage countdown, paused':'Stage countdown';
+    $('clock').textContent=txt; $('note').textContent=!t?'This section has no countdown':!on?'The section is still being timed':t.paused?'Stage countdown, paused':'Stage countdown'+(t.kind==='time'&&here>=0&&st.cues[here].kind==='time'?' u'+when(st.cues[here]).slice(1):'');
     $('bar').className=(!on?'off':over?'over':t.paused?'paused':'')+(on&&txt.length>6?' long':'');
     $('ctl').hidden=!on; $('show').hidden=!t||on; $('setLen').hidden=!!t||here<0; $('penNow').hidden=here<0;
     if(t){$('pause').hidden=t.kind==='time'; $('pause').textContent=t.paused?'Resume':'Pause'}
@@ -383,7 +383,7 @@ $('file').onchange=async()=>{
   const n=run.length;
   $('loadTitle').textContent=n?'Load '+n+(n===1?' timer?':' timers?'):"Couldn't read that file";
   $('loadErr').textContent='Pick the service run PDF printed from Elvanto.'; $('loadErr').hidden=n>0;
-  $('found').replaceChildren(...run.map(i=>el('li',{},named(i.label,i.songs),el('span',{textContent:when({kind:'length',...i})}))));
+  $('found').replaceChildren(...run.map(i=>el('li',{},named(i.label,i.songs),el('span',{textContent:when(doneBy(i,sheet))}))));
   $('found').hidden=$('loadGo').hidden=!n; $('loadNo').textContent=n?'Cancel':'Close';
   $('loader').showModal();
 };

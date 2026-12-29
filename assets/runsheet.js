@@ -52,6 +52,14 @@ function sheetItems(lines) {
   return items.map(({names, ...item}) => names.length > 1 ? {...item, songs: names.join(' · ')} : item);
 }
 
+// Before the service starts, an item counts down to when it has to be done. After that, for its length.
+// services.go decides this when it loads. This one is only for showing it first.
+function doneBy(item, sheet) {
+  if (!sheet || !item.seconds || item.at >= sheet.at) return {kind: 'length', ...item};
+  const [h, m, s] = item.at.split(':').map(Number), end = h * 3600 + m * 60 + s + item.seconds, p = n => String(n).padStart(2, '0');
+  return {kind: 'time', at: `${p(Math.floor(end / 3600) % 24)}:${p(Math.floor(end / 60) % 60)}:${p(end % 60)}`};
+}
+
 // "9:40 AM" or "10:26:25 AM" as 09:40:00 or 10:26:25.
 function sheetTime(text) {
   const [, h, m, s = '00', half] = text.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?(?: ?([ap])m)?/i);

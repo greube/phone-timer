@@ -11,6 +11,7 @@ Print the plan to PDF in Elvanto. On the phone: +, **Load service run**, pick th
 
 ## Rules
 
+- Items before the service starts count down to when they should finish, not for their length (Reuben, 29 December 2026).
 - Songs that follow each other load as one timer, `Song set 1`, with their lengths added up and their names listed under it on the phone and in the report (Reuben, after the first version).
 - Headings are skipped. Other items with no length are listed but can't start a countdown; tapping one opens it to set a length.
 - Loading never changes the countdown on screen, or timers people added or edited.

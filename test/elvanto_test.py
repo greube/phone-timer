@@ -86,6 +86,7 @@ try:
         names = lambda: pg.locator('.play b').all_inner_texts()
         assert names() == ['Pre Service', 'Song set 1', 'Welcome', 'Enjoy News', 'Preaching <b>', 'Gratitude', 'Close Service'], names()
         expect(pg.locator('.play').nth(1)).to_contain_text('New Thing · Wake Up · Holy, Holy, Holy · A Song With Quite A Long Name'); expect(pg.locator('.play').nth(1)).to_contain_text('24:16 min')
+        expect(pg.locator('.play').nth(0)).to_contain_text('Until 9:59 am')
         shot(pg, 'e3'); pg.click('#head button'); expect(pg.locator('#days button')).to_have_count(8); shot(pg, 'e4')
 
         # Another service is one tap away, and has its own timers.
@@ -98,6 +99,8 @@ try:
         time.sleep(1); pg.click('text=Pre Service'); expect(pg.locator('#songs')).to_be_hidden(); pg.click('text=Song set 1'); time.sleep(21)
         rp = page(375, 720); rp.goto(url + '/log'); expect(rp.locator('.seg', has_text='Song set 1')).to_contain_text('Holy, Holy, Holy'); rp.locator('.seg', has_text='Song set 1').scroll_into_view_if_needed(); shot(rp, 'e9')
         open(f'{OUT}/e.pdf', 'wb').write(pg.request.get(url + '/api/report.pdf?id=' + pg.evaluate("fetch('/api/log').then(r=>r.json())")['ids'][0]).body())
+
+        expect(pg.locator('.play').nth(0)).to_contain_text('Until 9:59 am')
 
         # While one is going, looking at another doesn't offer to start it by mistake.
         pg.click('.play >> text=Pre Service'); expect(pg.locator('#label')).to_have_text('Pre Service')

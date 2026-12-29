@@ -95,6 +95,10 @@ One Go program, no installer, no runtime dependencies.
 - The app has no PIN. A tunnel must have Cloudflare Access in front, with **Protect with Access** on. The steps are in `docs/service-log-plan.md`.
 - `needLogin` in `server.go` refuses anything that came through Cloudflare without an Access login. It only checks that the login header is there, not that it is genuine, so it is a safety net and not the lock.
 
+### Before the service
+
+Items from Elvanto or a PDF that start before the service does count down to a time: 9:40 for 10 minutes counts to 9:50, however late somebody taps it. From the service start on, items count down their length. An item before the service with no length stays that way. If the service time isn't known, everything uses its length. `doneBy` in `services.go` decides, and `doneBy` in `assets/runsheet.js` shows the same before loading.
+
 ### Services from Elvanto
 
 - Set up from the tray: **Elvanto**. The page only opens on the PC itself, never on a phone or through a tunnel.

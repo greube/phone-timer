@@ -39,7 +39,7 @@ try:
             print(pg.evaluate('sheet'))
             sys.exit()
 
-        want = [['Background Music', '10 min'], ['Song set 1', 'First Song · Second Song · Third Song', '16 min'], ['Tithes & Offering', '3 min'],
+        want = [['Background Music', 'Until 10:00 am'], ['Song set 1', 'First Song · Second Song · Third Song', '16 min'], ['Tithes & Offering', '3 min'],
                 ['News', '1:25 min'], ['Pray', 'No length'], ['Preaching', '30 min'], ['Pre-Lunch', '65 min'],
                 ['Solo', '7 min'], ['Offering', '1 min'], ['Song set 2', 'Fourth Song · Fifth Song', '16:30 min']]
         pg.click('#add'); pg.screenshot(path=f'{OUT}/l1.png'); pg.fill('#name', 'Mine'); pg.click('#save')

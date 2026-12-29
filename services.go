@@ -109,7 +109,11 @@ func (s *Store) takeServices(list []Service) {
 		}
 		live := s.under(v.ID)
 		if !live && (old.Name != v.Name || old.Date != v.Date || old.At != v.At) {
+			moved := old.At != v.At
 			old.Name, old.Date, old.At, changed = v.Name, v.Date, v.At, true
+			if moved { // what comes before the service depends on when it starts
+				s.place(old.Items, v.ID, v.At)
+			}
 		}
 		if v.Items == nil {
 			continue
@@ -125,7 +129,7 @@ func (s *Store) takeServices(list []Service) {
 		case live:
 			changed = changed || !slices.Equal(items, old.Next)
 			old.Next = items
-		case s.place(items, v.ID) == nil:
+		case s.place(items, v.ID, old.At) == nil:
 			old.Items, old.Next, changed = items, nil, true
 		}
 	}
@@ -155,7 +159,7 @@ func (s *Store) takeNext(id string) error {
 	if v == nil || v.Next == nil {
 		return nil
 	}
-	if err := s.place(v.Next, id); err != nil {
+	if err := s.place(v.Next, id, v.At); err != nil {
 		return err
 	}
 	v.Items, v.Next = v.Next, nil
@@ -168,7 +172,10 @@ func (s *Store) takeNext(id string) error {
 
 // place puts a plan in a service's list, in place of whatever is left untouched from the last one.
 // The countdown on screen, and timers people added or edited, stay as they are.
-func (s *Store) place(items []PlanItem, service string) error {
+//
+// Before the service starts, people need to be ready by a time, however late the timer was tapped. So
+// those items count down to when they should be done. From the start on, they count down their length.
+func (s *Store) place(items []PlanItem, service, begins string) error {
 	var keep, old, others []Cue
 	at := -1
 	for _, c := range s.cues {
@@ -198,6 +205,9 @@ func (s *Store) place(items []PlanItem, service string) error {
 		if c.Label == "" || c.Seconds < 0 || c.Seconds > 36000 {
 			return errors.New("Couldn't load that service run")
 		}
+		if until := doneBy(it, begins); until != "" {
+			c.Kind, c.Seconds, c.At, c.From.Until = "time", 0, until, until
+		}
 		// The same item keeps its ID, so the one on screen stays marked in the list.
 		if j := slices.IndexFunc(old, func(o Cue) bool { return o.Label == c.Label }); j >= 0 {
 			c.ID = old[j].ID
@@ -207,6 +217,16 @@ func (s *Store) place(items []PlanItem, service string) error {
 	}
 	s.cues = append(others, slices.Insert(keep, at, plan...)...)
 	return nil
+}
+
+// doneBy is when an item before the service has to be done, as 09:50 or 09:59:30. It's empty for the rest.
+func doneBy(it PlanItem, begins string) string {
+	at, err := time.Parse(time.TimeOnly, it.At)
+	start, err2 := time.Parse(time.TimeOnly, begins)
+	if err != nil || err2 != nil || it.Seconds == 0 || !at.Before(start) {
+		return ""
+	}
+	return strings.TrimSuffix(at.Add(time.Duration(it.Seconds)*time.Second).Format(time.TimeOnly), ":00")
 }
 
 // follow moves the log over to the service a timer belongs to. Call it before noting the start.

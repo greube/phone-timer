@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -35,7 +36,7 @@ func TestServices(t *testing.T) {
 	s := logStore(t, &now)
 	at := func(h, m int) { now = time.Date(2026, 12, 27, h, m, 0, 0, time.Local) }
 	plan := func(more ...PlanItem) []PlanItem {
-		return append([]PlanItem{{"Welcome", 180, "09:15:00", ""}, {"Preaching", 1800, "09:18:00", ""}}, more...)
+		return append([]PlanItem{{Label: "Welcome", Seconds: 180, At: "09:15:00"}, {Label: "Preaching", Seconds: 1800, At: "09:18:00"}}, more...)
 	}
 	early, late, next := Service{ID: "a", Name: "Early", Date: "2026-12-27", At: "09:15:00", Items: plan()}, Service{ID: "b", Name: "Late", Date: "2026-12-27", At: "11:15:00", Items: plan()}, Service{ID: "c", Name: "Next", Date: "2027-01-03", At: "10:00:00", Items: plan()}
 	list := func(id string) (out string) {
@@ -68,7 +69,7 @@ func TestServices(t *testing.T) {
 	}
 
 	// Before it starts, a new plan goes straight in. After, somebody has to accept it.
-	early.Items = plan(PlanItem{"Close", 60, "09:48:00", ""})
+	early.Items = plan(PlanItem{Label: "Close", Seconds: 60, At: "09:48:00"})
 	s.takeServices([]Service{early})
 	if list("a") != "Extra Welcome Preaching Close" {
 		t.Error(list("a"))
@@ -77,7 +78,7 @@ func TestServices(t *testing.T) {
 	s.start(id("a", 1))
 	view("a")
 	at(9, 18)
-	early.Items = plan(PlanItem{"Altar Call", 300, "09:48:00", ""})
+	early.Items = plan(PlanItem{Label: "Altar Call", Seconds: 300, At: "09:48:00"})
 	s.takeServices([]Service{early})
 	if list("a") != "Extra Welcome Preaching Close" || s.serviceByID("a").Next == nil {
 		t.Error("a running service changed by itself", list("a"))
@@ -131,6 +132,61 @@ func TestServices(t *testing.T) {
 	s.takeServices(nil)
 	if len(s.services) != 1 || len(s.cues) != 3 {
 		t.Error(s.services, s.cues)
+	}
+}
+
+// Before the service, a countdown is to a time, however late somebody taps it. After, it's for a length.
+func TestBeforeTheService(t *testing.T) {
+	now := ten.Add(-17 * time.Minute) // 9:43
+	s := logStore(t, &now)
+	v := Service{ID: "a", Name: "Sunday", Date: "2026-12-27", At: "10:00:00", Items: []PlanItem{
+		{Label: "Music", Seconds: 600, At: "09:40:00"}, {Label: "Video", Seconds: 570, At: "09:50:00"}, {Label: "Lights", Seconds: 30, At: "09:59:30"},
+		{Label: "Doors", At: "09:59:30"}, {Label: "Songs", Seconds: 960, At: "10:00:00"}, {Label: "Welcome", Seconds: 180, At: "10:16:00"}}}
+	times := func() (out string) {
+		for _, c := range s.mine("a") {
+			out += c.Kind + " " + c.At + " " + strconv.Itoa(c.Seconds) + " | "
+		}
+		return
+	}
+	s.takeServices([]Service{v})
+	if want := "time 09:50 0 | time 09:59:30 0 | time 10:00 0 | length  0 | length  960 | length  180 | "; times() != want {
+		t.Fatalf("\n got %s\nwant %s", times(), want)
+	}
+	cues := s.mine("a")
+
+	s.saveCue(cues[1], -1) // opened and saved with nothing changed
+	if !s.mine("a")[1].Plan {
+		t.Error("counted as edited")
+	}
+	s.start(cues[0].ID) // 3 minutes late, and still done at 9:50
+	if r := s.timer.remaining(now); r != 7*time.Minute {
+		t.Error(r)
+	}
+	now = ten.Add(-9 * time.Minute) // a minute over
+	s.start(cues[1].ID)
+	if r := s.timer.remaining(now); r != 8*time.Minute+30*time.Second {
+		t.Error(r)
+	}
+	now = ten.Add(time.Minute)
+	s.start(cues[4].ID) // from here on the full length, however late
+	if r := s.timer.remaining(now); r != 16*time.Minute {
+		t.Error(r)
+	}
+	now = now.Add(16 * time.Minute)
+	s.finish()
+	l := one(t, s, 1)
+	if g := l.Segments; len(g) != 3 || g[0].Until != "9:50 AM" || g[0].Over != 60 || g[0].Result != "over" || !g[0].Before || g[1].Over != 90 || g[2].Until != "" || g[2].Planned != 960 || g[2].Result != "ok" {
+		t.Errorf("%+v", g)
+	}
+
+	// If Elvanto moves the service, what counts as before it moves too.
+	w := v
+	w.ID, w.Date = "b", "2027-01-03"
+	s.takeServices([]Service{w})
+	w.At, w.Items = "09:50:00", nil
+	s.takeServices([]Service{w})
+	if c := s.mine("b"); c[0].Kind != "time" || c[1].Kind != "length" || c[1].Seconds != 570 {
+		t.Error(c)
 	}
 }
 
