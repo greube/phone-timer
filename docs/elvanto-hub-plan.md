@@ -29,6 +29,14 @@ A view-only Elvanto account is better than an admin one, because whoever can use
 
 Build: `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ElvantoTest.exe ./elvantotest`
 
+## First run, 29 December 2026
+
+On Reuben's laptop, not the 24/7 PC. He signed in, and the program read the services list and a plan, then reopened both by itself. How long the login lasts is still being timed.
+
+- The two layouts in that result file have each other's labels: the pages were opened the wrong way round. The program now refuses that.
+- Edge brought his bookmarks and an extension into the test's own profile. Sync and extensions are now switched off, not yet checked on Windows. The real reader needs the same.
+- Feeding answers in through a PowerShell pipe didn't work.
+
 ## Still open
 
 - Which services. Assumed: every Clayton service, special ones included, no other campus.

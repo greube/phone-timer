@@ -153,6 +153,12 @@ func (t *tester) capture(name, how, noted string) string {
 		if err == nil && p.Login {
 			err = errors.New("That's still the sign-in page")
 		}
+		if isPlan := strings.Contains(path(p.URL), "service_plan"); err == nil && isPlan != (noted != "") {
+			err = errors.New("That's a plan. I need the services list first")
+			if !isPlan {
+				err = errors.New("That isn't a service plan")
+			}
+		}
 		var layout string
 		if err == nil {
 			layout, err = brief(c, chromedp.Evaluate[string](layoutJS))
@@ -199,6 +205,7 @@ func run() error {
 		return err
 	}
 	opts := []chromedp.ExecAllocatorOption{chromedp.ExecPath(exe), chromedp.NoFirstRun, chromedp.NoDefaultBrowserCheck,
+		chromedp.Flag("disable-sync", true), chromedp.Flag("disable-extensions", true), // Edge can bring in the Windows user's own
 		chromedp.UserDataDir(filepath.Join(dir, "EastTimers", "elvanto-test"))} // its own profile, apart from anyone's normal browsing
 	if os.Getenv("TEST_BROWSER") != "" {
 		opts = append(opts, chromedp.NoSandbox, chromedp.Headless)

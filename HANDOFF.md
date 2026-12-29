@@ -147,13 +147,18 @@ Reuben confirmed on 27 December 2026 that the bar ticks every second. Before the
 
 ### Not tested yet
 
-- Update and Restart on a real PC. Tested under wine with a stand-in for GitHub.
+- Update and Restart on a real PC. Tested under wine with a stand-in for GitHub, and the download alone against the real repo.
+- The running order and its two clocks on a real PC or phone. A test on 29 December 2026 was blocked, see below.
 - Adding it to a real home screen, and saving a PDF when opened from there. On Android over plain HTTP it is a shortcut that opens in the browser; full screen needs HTTPS, which a tunnel gives.
 - The service report through a real service, and saving the PDF on a real phone.
 - A real Cloudflare Tunnel. Only the headers it is expected to send were tested.
 - More than one screen, display scaling, the tray menu, Start with Windows, and the Windows Firewall prompt.
 - A real phone, including picking the PDF. The page was tested in phone-sized Chrome, not iPhone Safari. The PDF reader needs a fairly recent phone browser.
 - The load feature under wine. An Elvanto plan with headings, or with names long enough to wrap: the one real PDF so far had neither.
+
+### Smart App Control
+
+On 29 December 2026 Windows 11's Smart App Control blocked `BackstageTimer.exe` on Reuben's laptop (Code Integrity events 3077 and 3033), because the exe isn't signed. It has no exception for a single app. `ElvantoTest.exe` isn't signed either but was let through, so don't count on that. A PC with it switched on needs a signed exe. If an update is blocked, `update` puts the old exe back.
 
 ## Dropped
 
