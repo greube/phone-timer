@@ -20,6 +20,7 @@ A Windows program that lays a countdown bar over the backstage display and is co
 - Keep a log of each service: what went over time, when timers were changed, and true segment times despite mis-taps and quick stops.
 - A service report that is easy to read, in colour-coded sections, opened from the main phone page, with Start and Stop buttons and saved as a PDF.
 - Maybe reach it from outside church through a Cloudflare Tunnel, including controlling timers.
+- Treat each timer as a section of the service, with two clocks: one that times the section and never stops until the next, and the countdown for people on platform. Clear but not intrusive. He picked the running order layout.
 - Load the service run from Elvanto. There is no API access, so it reads the PDF that Elvanto prints. See `docs/load-service-run-design.md`.
 
 **Simplicity is the main requirement.** Don't add phone controls that aren't needed mid-service.
@@ -33,7 +34,7 @@ One Go program, no installer, no runtime dependencies.
 | `timer.go` | Timer and saved-list logic, undo, saving to disk, choosing what the bar shows |
 | `update.go` | Finds and installs a new version from GitHub |
 | `log.go` | Records every tap, one file per service |
-| `segments.go` | Works out the segments from the taps. All the mis-tap and quick-stop rules |
+| `segments.go` | Works out the sections (segments in the code) from the taps. All the mis-tap and quick-stop rules |
 | `report.go` | Draws the service report as a PDF (go-pdf/fpdf) |
 | `timing.go` | Records how long each update of the bar takes, shown at `/timing` |
 | `render.go` | Draws the bar as an image (embedded fonts) |
@@ -45,7 +46,7 @@ One Go program, no installer, no runtime dependencies.
 | `assets/icon.svg`, `icon-*.png`, `app.webmanifest` | Home screen icon and name. The PNGs, and `winres/icon.png`, are drawn from the SVG |
 | `assets/runsheet.js` | Reads the service run PDF. The only file that knows its layout |
 | `assets/pdf/` | pdf.js 4.10.38, legacy build, Apache 2.0. Unmodified |
-| `timer_test.go`, `load_test.go`, `speed_test.go`, `update_test.go`, `log_test.go`, `segments_test.go`, `report_test.go`, `test/` | Tests |
+| `timer_test.go`, `load_test.go`, `speed_test.go`, `update_test.go`, `log_test.go`, `segments_test.go`, `report_test.go`, `sections_test.go`, `test/` | Tests |
 | `winres/`, `rsrc_windows_amd64.syso` | Icon, version info, DPI manifest |
 
 ### Behaviour to keep
@@ -54,7 +55,12 @@ One Go program, no installer, no runtime dependencies.
 - The window is always on top, click-through and never takes focus. It is hidden when no timer is set, so the original bar shows again.
 - Green while running, grey when paused, red (`#CC0000`) from zero. Overtime reads `-03:14`, matching the existing display. The green is a guess: Reuben hasn't said what colour his bar is before it goes over.
 - Finish times use the PC's clock, not the phone's. A time up to an hour ago starts in overtime; anything older means tomorrow. Finish-time timers can't be paused.
-- Tapping a timer starts it at once. Switching, clearing or deleting can be undone for 5 seconds.
+- **Two clocks.** Tapping a timer starts a section: its section clock counts up and its countdown goes on stage. Pause, Clear, −1 and +1 only touch the stage. Only starting another section, or **End service**, stops the section clock.
+- The phone's list is the running order. The section going on now opens up in place, finished ones show how they went, and the button at the bottom moves on. `sectionNow` in `log.go` works these out with the report's own rules, so the phone and the report always agree.
+- A timer with no length starts its section and leaves the stage empty.
+- Clear hides the countdown, which carries on out of sight until **Show on stage again**.
+- After End service, the next tap opens a new report.
+- Moving on, ending or deleting can be undone for 5 seconds. Undo gives the time back to both clocks.
 - Editing the timer that is on screen updates it live. Changing a length shifts the remaining time by the difference.
 - Taking a minute off never pushes a running countdown past zero.
 - The list, settings and running timer are saved in `%AppData%\BackstageTimer\state.json` and survive a restart. A timer more than 2 hours over is dropped on start.
@@ -65,13 +71,13 @@ One Go program, no installer, no runtime dependencies.
 - An item is a line with a start time, a length and a name. Lengths are `16` (minutes), `1:25` or `1:05:00`.
 - The person after the last ` - ` and the song key in `[ ]` are dropped, so the bar shows a short name. A name that itself ends in ` - something` loses that part.
 - A song with a length, and the songs with length `0` after it, load as one timer: `Song set 1`, `Song set 2` and so on. A song on its own keeps its name. Songs are recognised from the Songs list at the end of the PDF, or by a key in `[ ]`.
-- Any other item with length `0` has none: it is listed, and tapping it asks for a length.
+- Any other item with length `0` has none: it is listed, and can still be started or given one.
 - Loading replaces untouched timers from the last load. Timers people added or edited stay, and so does the countdown on screen.
 
 ### Service report
 
 - The page is `/log`, opened with the **Service report** button on the main phone page. It has **Start**, **Stop** and **Save as PDF**.
-- Start opens a new report. A timer already on screen is counted from then. Stop ends the report and leaves the timer alone; after it, nothing is recorded until someone taps Start.
+- Start opens a new report. A section already going is counted from then. Stop ends the report and leaves the section and the stage alone; after it, nothing is recorded until someone taps Start.
 - If nobody taps Start, the first timer starts the report. That holds after a Stop too, once 2 hours have passed or a run sheet for another service that day is loaded. Without this, one forgotten tap would lose a service.
 - Red is over, green on time (within 30 seconds), blue under, amber a change or still running. The words always say the same as the colour. `sumUp` in `segments.go` decides, for the page and the PDF alike.
 - `log.go` only adds lines to `%AppData%\BackstageTimer\log\`, one file per service, kept for a year. `segments.go` works out the summary each time the page opens, so better rules also improve old services.
@@ -110,7 +116,7 @@ One Go program, no installer, no runtime dependencies.
 | `start`, `delete` | `id` |
 | `move` | `id`, `by` (-1 or 1) |
 | `adjust` | `seconds` |
-| `pause`, `resume`, `clear`, `undo`, `report-start`, `report-stop` | `{}` |
+| `pause`, `resume`, `clear` (hides the countdown), `show`, `end` (ends the service), `undo`, `report-start`, `report-stop` | `{}` |
 | `settings` | `screen` (0 for automatic, otherwise 1-based), `height` (percent) |
 
 `GET /api/log` returns `ids`, newest first, and `recording`, the one being recorded or empty. With `?id=` it returns one, worked out. `GET /api/report.pdf?id=` returns it as a PDF.
@@ -126,6 +132,7 @@ go build -o /tmp/srv . && python3 test/phone_test.py /tmp/srv /path/to/chrome
 python3 test/load_test.py /tmp/srv /path/to/chrome              # loading a made-up service run
 python3 test/load_test.py /tmp/srv /path/to/chrome real.pdf     # print what it reads from a real one
 python3 test/log_page_test.py /tmp/srv /path/to/chrome          # the service report page
+python3 test/section_test.py /tmp/srv /path/to/chrome           # the running order and its two clocks
 # How fast the bar reacts, under wine (needs python-xlib)
 test/speed_test.sh BackstageTimer.exe
 # The exe under wine (Linux, optional)

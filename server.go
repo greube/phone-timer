@@ -114,8 +114,10 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 			"cues":      append([]Cue{}, s.cues...),
 			"recording": s.recording() != "",
 			"undo":      undo}
+		section, done := s.sectionNow(now)
+		out["section"], out["done"] = section, done
 		if t := s.timer; t != nil {
-			out["timer"] = map[string]any{"cue": t.Cue, "kind": t.Kind, "label": t.Label, "paused": t.Paused,
+			out["timer"] = map[string]any{"cue": t.Cue, "kind": t.Kind, "label": t.Label, "paused": t.Paused, "hidden": t.Hidden,
 				"left": t.remaining(now).Milliseconds()}
 		}
 		s.mu.Unlock()
@@ -176,7 +178,11 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 		case "resume":
 			s.pause(false)
 		case "clear":
-			s.clear()
+			s.hide(true)
+		case "show":
+			s.hide(false)
+		case "end":
+			s.finish()
 		case "report-start":
 			s.startReport()
 		case "report-stop":

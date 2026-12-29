@@ -37,7 +37,7 @@ One page per service, newest first.
 
 ## Rules for working out segments
 
-A segment runs from when its timer starts until a different one starts, or the bar is cleared for good. Pausing doesn't stop it: the real time is still passing.
+A segment runs from when its timer starts until a different one starts, or the service ends. Pausing or clearing the stage doesn't stop it: the real time is still passing. (Until 29 December 2026 clearing did end it. The two "Cleared" rows below are for those older logs.)
 
 | What happened | What the log does |
 |---|---|
@@ -56,7 +56,7 @@ Anything folded away stays visible under "What happened", so nobody has to trust
 
 ## Which service
 
-- A service starts at the first timer after 2 hours without one, and ends at the last clear, or 2 hours after the last tap.
+- A service starts at the first timer after 2 hours without one, and ends at End service, or 2 hours after the last tap.
 - It takes its name and start time from the loaded run sheet. Without one it uses the date.
 - Two services on one day split when a run sheet is loaded again, or at the 2 hour gap.
 

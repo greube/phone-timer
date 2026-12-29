@@ -106,7 +106,7 @@ func (l ServiceLog) pdf() ([]byte, error) {
 	cols := []float64{24, 80, 22, 22, 32}
 	head := func() {
 		text("", 9, grey)
-		for i, h := range []string{"Started", "Segment", "Planned", "Took", "Result"} {
+		for i, h := range []string{"Started", "Section", "Planned", "Took", "Result"} {
 			align := "L"
 			if i > 1 {
 				align = "R"
@@ -169,6 +169,8 @@ func (l ServiceLog) pdf() ([]byte, error) {
 				plan := span(g.Planned)
 				if g.Until != "" {
 					plan = g.Until
+				} else if g.Planned == 0 {
+					plan = ""
 				}
 				cell(2, "", plan, black, "R")
 			}

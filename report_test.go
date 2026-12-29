@@ -29,7 +29,7 @@ func TestStartStopReport(t *testing.T) {
 	}
 	s.startReport()
 	step(time.Minute)
-	if l := one(t, s, 2); !l.Record || l.Says != "Recording now" || table(l) != "Y 1:00/5:00 running [Already on screen when the report started]" {
+	if l := one(t, s, 2); !l.Record || l.Says != "Recording now" || table(l) != "Y 1:00/5:00 running [Already going when the report started]" {
 		t.Error(l.Says, table(l))
 	}
 	s.stopReport()

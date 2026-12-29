@@ -71,7 +71,7 @@ func TestLogWholeService(t *testing.T) {
 	if l := one(t, s2, 1); !l.Running || !l.Segments[2].Running || l.Late != nil {
 		t.Error("still going", l)
 	}
-	s2.clear()
+	s2.finish()
 	at(9000)
 	l := one(t, s2, 1)
 	want := "Welcome 3:00/3:00 | Preaching 34:00/30:00 [Set to 35:00 before it started; 1 min added at 10:03 AM; Paused at 10:06 AM] | Close 1:20/1:00"
@@ -105,7 +105,7 @@ func TestLogSplitsServices(t *testing.T) {
 		t.Error("first service left open", table(l))
 	}
 	step(time.Minute)
-	s.clear()
+	s.finish()
 	step(3 * time.Hour)
 	s.saveCue(Cue{ID: "x", Kind: "length", Seconds: 660}, -1) // between services, not logged
 	one(t, s, 2)
