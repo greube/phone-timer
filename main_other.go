@@ -9,6 +9,8 @@ import (
 
 func elevated() bool { return false }
 
+func closeLeftovers(string) int { return 0 }
+
 // Not a product: lets the phone page be tested away from Windows.
 func main() {
 	path := "" // give one to keep the list and the service log

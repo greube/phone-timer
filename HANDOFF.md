@@ -104,7 +104,7 @@ Items from Elvanto or a PDF that start before the service does count down to a t
 
 - Set up from the tray: **Elvanto**. The page only opens on the PC itself, never on a phone or through a tunnel.
 - The person signs in, in a browser window with its own profile (`%LocalAppData%\EastTimers\elvanto`). The program never sees the password or codes. It opens the services list and the plans, and turns the list's pages. It types nothing and presses nothing else.
-- If the browser won't open, it tries a second way (a local port instead of a pipe). The setup page then shows why, with **Show the details**. On 29 December 2026 the window opened and vanished on Reuben's laptop until EastTimers was quit and reopened; the cause isn't known.
+- If the browser won't open, it tries a second way (a local port instead of a pipe). The setup page then shows why, with **Show the details**. On 29 December 2026 the window opened and vanished on Reuben's laptop until EastTimers was quit and reopened. A browser left over from before, even one with no window, does this, so `leftover_windows.go` closes any that use EastTimers' own profile first. Not confirmed as the cause on that laptop.
 - Signed in means Elvanto's side menu (`.admin-menu`) is on the page. Until then the window is only looked at, never moved: the first version took the 2FA page for signed in and sent people back to the start.
 - It reads the next 4 weeks at the chosen location every 15 minutes, or every 5 on the day of a service.
 - With no services, the phone page is as it was. With some, the title is the service: tap it to pick another. It opens on the one going on, or the next: from an hour before it starts until it's ended, or 4 hours after its start.
@@ -189,7 +189,7 @@ Reuben confirmed on 27 December 2026 that the bar ticks every second. Before the
 ### Not tested yet
 
 - Two real PCs linked over the church network, including Windows Firewall. Tested with the exe under wine linked to a Linux copy on the same machine.
-- Whether the services and plans read from the real Elvanto are right. Signing in with 2FA works on Reuben's laptop (29 December 2026). The stand-in copies the page structure noted on 29 December 2026. A plan with headings or items with no length hasn't been seen.
+- More of the real Elvanto. On Reuben's laptop (29 December 2026), signing in with 2FA worked and the plan matched. The stand-in copies the page structure noted on 29 December 2026. A plan with headings or items with no length hasn't been seen.
 - The Elvanto browser window on Windows: minimising, closing on Quit and Restart, and staying signed in after a restart.
 - Update and Restart on a real PC. Tested under wine with a stand-in for GitHub, and the download alone against the real repo.
 - The running order and its two clocks on a real PC or phone. A test on 29 December 2026 was blocked, see below.

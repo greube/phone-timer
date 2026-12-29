@@ -239,6 +239,10 @@ func (w *watcher) open(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	profile := filepath.Join(dir, "EastTimers", "elvanto")
+	if n := closeLeftovers(profile); n > 0 {
+		w.note("Closed %d left over from before", n)
+	}
 	w.note("Opening %s. As administrator: %v", exe, elevated())
 	// The first way is exactly how the test program opened Edge, which worked. The second talks to it over
 	// a local port instead of a pipe, in case something on this PC cuts the pipe.
@@ -246,7 +250,7 @@ func (w *watcher) open(ctx context.Context) error {
 		var said bytes.Buffer
 		out := &locked{w: &said}
 		opts := []chromedp.ExecAllocatorOption{chromedp.ExecPath(exe), chromedp.NoFirstRun, chromedp.NoDefaultBrowserCheck,
-			chromedp.UserDataDir(filepath.Join(dir, "EastTimers", "elvanto")), // its own profile, apart from anyone's normal browsing
+			chromedp.UserDataDir(profile), // its own profile, apart from anyone's normal browsing
 			chromedp.CombinedOutput(out)}
 		if port {
 			opts = append(opts, remote.WebSocket)
