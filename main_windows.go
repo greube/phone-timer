@@ -32,6 +32,7 @@ var (
 	pTranslate       = user32.NewProc("TranslateMessage")
 	pDispatch        = user32.NewProc("DispatchMessageW")
 	pPostQuit        = user32.NewProc("PostQuitMessage")
+	pDestroyWindow   = user32.NewProc("DestroyWindow")
 	pPostMessage     = user32.NewProc("PostMessageW")
 	pFindWindow      = user32.NewProc("FindWindowW")
 	pSetWindowPos    = user32.NewProc("SetWindowPos")
@@ -533,23 +534,32 @@ func main() {
 		oldPort, _ = strconv.Atoi(os.Args[i+1])
 	}
 
-	// Only one copy at a time; opening it again just shows the phone link.
-	// With -update it asks the running copy to update. With -restart it waits for the old copy to close.
+	// Only one copy at a time; opening it again just shows the phone link, and -update asks the running
+	// copy to update. One that is closing can take 5 seconds, and loses its window first: wait for it.
 	m1, err := windows.CreateMutex(nil, false, w16("BackstageTimerSingle"))
-	for i := 0; err == windows.ERROR_ALREADY_EXISTS && slices.Contains(os.Args[1:], "-restart") && i < 100; i++ {
+	for i, seen := 0, 0; err == windows.ERROR_ALREADY_EXISTS; i++ {
+		h, _, _ := pFindWindow.Call(up(w16(className)), 0)
+		if h != 0 && !slices.Contains(os.Args[1:], "-restart") {
+			if slices.Contains(os.Args[1:], "-update") {
+				pPostMessage.Call(h, wmUpdate, 0, 0)
+				return
+			}
+			if seen++; seen == 1 {
+				pPostMessage.Call(h, wmAddress, 0, 0)
+			}
+			if seen == 10 { // a second later it's still there, so it isn't just about to close
+				return
+			}
+		}
+		if i == 150 {
+			if h != 0 {
+				return
+			}
+			fatal("Another copy is still closing. Wait a moment, then open EastTimers again.")
+		}
 		windows.CloseHandle(m1)
 		time.Sleep(100 * time.Millisecond)
 		m1, err = windows.CreateMutex(nil, false, w16("BackstageTimerSingle"))
-	}
-	if err == windows.ERROR_ALREADY_EXISTS {
-		message := uintptr(wmAddress)
-		if slices.Contains(os.Args[1:], "-update") {
-			message = wmUpdate
-		}
-		if h, _, _ := pFindWindow.Call(up(w16(className)), 0); h != 0 {
-			pPostMessage.Call(h, message, 0, 0)
-		}
-		return
 	}
 
 	dir, err := os.UserConfigDir()
@@ -603,6 +613,7 @@ func main() {
 	for {
 		r, _, _ := pGetMessage.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
 		if int32(r) <= 0 {
+			pDestroyWindow.Call(a.hwnd) // so a copy opened now knows this one is closing
 			closeElvanto()
 			a.store.flush()
 			return

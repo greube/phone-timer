@@ -184,6 +184,9 @@ func newStore(path string) *Store {
 			s.cur = v.Log
 			s.link, s.display = v.Link, v.Display
 			s.elvanto, s.elvantoNow.Read = v.Elvanto, v.Read
+			if b, err := os.ReadFile(notesFile(path)); err == nil && len(b) > 0 {
+				s.elvantoLog = strings.Split(string(b), "\n")
+			}
 			if v.Elvanto.On {
 				s.elvantoNow.State = "reading"
 			}

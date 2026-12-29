@@ -119,7 +119,18 @@ func watchElvanto(s *Store) (stop func()) {
 	go func() {
 		defer close(done)
 		w := &watcher{s: s}
-		defer w.close()
+		s.mu.Lock()
+		on := s.elvanto.On
+		s.mu.Unlock()
+		if on {
+			s.keepNote("EastTimers opened")
+		}
+		defer func() {
+			w.close()
+			if w.set.On {
+				s.keepNote("EastTimers closed")
+			}
+		}()
 		for ctx.Err() == nil {
 			s.mu.Lock()
 			set := s.elvanto
@@ -310,11 +321,21 @@ func (w *watcher) note(format string, args ...any) {
 	if w.base != nil {
 		s = strings.ReplaceAll(s, w.base.Host, "(elvanto)")
 	}
-	w.s.mu.Lock()
-	defer w.s.mu.Unlock()
-	w.s.elvantoLog = append(w.s.elvantoLog, w.s.now().Format("2 Jan 15:04:05  ")+s)
-	if n := len(w.s.elvantoLog); n > 200 {
-		w.s.elvantoLog = w.s.elvantoLog[n-200:]
+	w.s.keepNote(s)
+}
+
+func notesFile(state string) string { return filepath.Join(filepath.Dir(state), "elvanto-details.txt") }
+
+// keepNote also writes it down, because what went wrong last time is lost with a restart otherwise.
+func (s *Store) keepNote(what string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.elvantoLog = append(s.elvantoLog, s.now().Format("2 Jan 15:04:05  ")+strings.TrimSpace(what))
+	if n := len(s.elvantoLog); n > 200 {
+		s.elvantoLog = s.elvantoLog[n-200:]
+	}
+	if s.path != "" {
+		os.WriteFile(notesFile(s.path), []byte(strings.Join(s.elvantoLog, "\n")), 0o600)
 	}
 }
 
