@@ -37,6 +37,7 @@ LIST = '''<div class="elvanto-table has-per-page table-view"><div class="page-co
   function load(){setTimeout(()=>{document.querySelector('tbody').innerHTML=all.slice(n*5,n*5+5).join('');prev.classList.toggle('disabled',!n);next.classList.toggle('disabled',(n+1)*5>=all.length);},400)}
   next.onclick=e=>{e.preventDefault();n++;load()};load()</script>'''
 
+MENU = '<div class="admin-menu"><a href="/admin/services/">Services</a></div>'
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(s):
         global signed
@@ -44,14 +45,14 @@ class H(http.server.BaseHTTPRequestHandler):
         if p.path == '/done': signed = True; return s.go('/admin/')
         if p.path.startswith('/admin') and not signed: return s.go('/login/')
         if p.path == '/login/': body, cls = '<input type=password><script>setTimeout(()=>location="/2fa/",1500)</script>', ''
-        elif p.path == '/2fa/': body, cls = '<input name=code><script>setTimeout(()=>location="/done",3500)</script>', ''  # the code page has no password box
+        elif p.path == '/2fa/': body, cls = '<a class=logo href="/admin/">Logo</a><input name=code><script>setTimeout(()=>location="/done",7000)</script>', 'admin-area'  # no password box, and it looks like the rest
         elif broken: body, cls = '<div class="something-new"></div>', 'admin-area'
         elif p.path == '/admin/services/': body, cls = LIST % json.dumps([row(x) for x in services]).replace('</', '<\\/'), 'admin-area'
         elif p.path == '/admin/services/service_plan/':
             first = p.query == 'id=id0'
             body, cls = f'<div class="service-plan-list service-plan-list-single"><div class="service-list-header"><div class="service-item-time">10:00 AM</div></div><ul class="ui-sortable">{"".join(map(item, PLAN + (extra if first else [])))}</ul></div>', 'admin-area'
         else: body, cls = 'home', 'admin-area'
-        s.send_response(200); s.send_header('Content-Type', 'text/html; charset=utf-8'); s.end_headers(); s.wfile.write(f'<html><body class="{cls}">{body}</body></html>'.encode())
+        s.send_response(200); s.send_header('Content-Type', 'text/html; charset=utf-8'); s.end_headers(); s.wfile.write(f'<html><body class="{cls}">{MENU if signed else ""}{body}</body></html>'.encode())
     def go(s, to): s.send_response(302); s.send_header('Location', to); s.end_headers()
     def do_POST(s): seen.append('POST ' + s.path); s.send_error(400)
     def log_message(s, *a): pass
@@ -77,6 +78,7 @@ try:
         expect(pg.locator('#stuck')).to_contain_text('needs somebody to sign in')
         expect(pc.locator('#now')).to_contain_text('Connected', timeout=50000); shot(pc, 'e2')
         assert len([x for x in seen if x.startswith('/2fa')]) == 1, 'the sign-in was disturbed'
+        i = seen.index('/2fa/'); assert [x for x in seen[i + 1:] if x != '/favicon.ico'][0] == '/done', seen[i:i + 4]
         want = [f'{d:%a}' for d in sundays[:4]]
         state = lambda: pg.evaluate("fetch('/api/state').then(r=>r.json())")
         got = state()['services']; assert len(got) == 7 and all('Clayton' in v['name'] for v in got), got

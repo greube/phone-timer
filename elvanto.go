@@ -366,6 +366,7 @@ func brief[T any](ctx, c context.Context, a chromedp.Action[T]) (T, error) {
 type (
 	where struct {
 		Host, Path string
+		In         bool // signed in for certain: Elvanto's own menu is there
 		SignIn     bool // a sign-in page, or anything else that isn't Elvanto's admin area
 	}
 	listRow struct {
@@ -400,6 +401,7 @@ func pause(ctx context.Context, d time.Duration) bool {
 
 // signedIn waits for the person, without touching the page. It gives up if the setup changes.
 func (w *watcher) signedIn(ctx context.Context) bool {
+	was := ""
 	for pause(ctx, 2*time.Second) {
 		w.s.mu.Lock()
 		same := w.s.elvanto == w.set
@@ -407,9 +409,17 @@ func (w *watcher) signedIn(ctx context.Context) bool {
 		if !same || w.tab.Err() != nil {
 			return false
 		}
-		if at, err := look[where](ctx, w, "where"); err == nil && at.Host == w.base.Host && !at.SignIn {
+		at, err := look[where](ctx, w, "where")
+		if err != nil || at.Host != w.base.Host {
+			continue
+		}
+		if at.In {
 			w.note("Signed in, at %s", at.Path)
 			return true
+		}
+		if at.Path != was {
+			w.note("Still signing in, at %s", at.Path)
+			was = at.Path
 		}
 	}
 	return false
@@ -437,6 +447,7 @@ func visit[T any](ctx context.Context, w *watcher, path, what string, ready func
 
 func until[T any](ctx context.Context, w *watcher, what string, ready func(T) bool) (T, error) {
 	var none T
+	in := false
 	for range 40 {
 		if !pause(ctx, 500*time.Millisecond) {
 			return none, ctx.Err()
@@ -448,6 +459,7 @@ func until[T any](ctx context.Context, w *watcher, what string, ready func(T) bo
 			}
 			continue // between pages
 		}
+		in = at.In
 		if at.Host != w.base.Host || at.SignIn {
 			w.note("A sign-in page, at %s", at.Path)
 			return none, errSignIn
@@ -455,6 +467,9 @@ func until[T any](ctx context.Context, w *watcher, what string, ready func(T) bo
 		if v, err := look[T](ctx, w, what); err == nil && ready(v) {
 			return v, nil
 		}
+	}
+	if !in { // most likely part of signing in, such as the 2FA page
+		return none, errSignIn
 	}
 	return none, errors.New("Its pages look different from what was expected")
 }

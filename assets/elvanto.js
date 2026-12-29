@@ -7,6 +7,7 @@ what => {
   switch (what) {
     case 'where':
       return {Host: location.host, Path: location.pathname,
+        In: !document.querySelector('input[type=password]') && !!document.querySelector('.admin-menu a[href^="/admin/services/"]'), // the 2FA page has no password box either, but no menu
         SignIn: !!document.querySelector('input[type=password]') || !(document.body?.classList.contains('admin-area') || document.querySelector('a[href="/admin/"], a[href="/admin/services/"]'))};
     case 'list': {
       const heads = [...table()?.querySelectorAll('thead th') || []].map(text), place = heads.indexOf('Location');

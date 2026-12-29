@@ -48,7 +48,7 @@ function show(st){
   $('on').textContent=set.on?'Save and read again':'Connect'; $('off').hidden=!set.on;
   $('now').hidden=!set.on; $('now').className=e.state;
   $('now').textContent={reading:'Opening Elvanto…',ok:'Connected. Last read '+new Date(e.read).toLocaleTimeString('en-AU',{hour:'numeric',minute:'2-digit'})+'. You can minimise the Elvanto window, but leave it open.',
-    signin:'Sign in to Elvanto in the browser window that opened, including your 2FA code. Tick the box to stay signed in, if there is one. This page carries on by itself.'}[e.state]||e.says;
+    signin:'Sign in to Elvanto in the browser window that opened, including your 2FA code. Tick the box to stay signed in, if there is one. This page carries on by itself. If it doesn\'t, click Services in that window.'}[e.state]||e.says;
   $('more').hidden=!set.on||e.state!=='trouble';
   $('list').hidden=!st.services.length;
   $('list').lastElementChild.replaceChildren(...st.services.map(v=>Object.assign(document.createElement('li'),{textContent:new Date(v.date+'T'+v.at).toLocaleString('en-AU',{weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})+'  '+v.name})));
