@@ -189,8 +189,8 @@ Reuben confirmed on 27 December 2026 that the bar ticks every second. Before the
 ### Not tested yet
 
 - Two real PCs linked over the church network, including Windows Firewall. Tested with the exe under wine linked to a Linux copy on the same machine.
-- Reading the real Elvanto with EastTimers. The stand-in copies the page structure noted on 29 December 2026. A plan with headings or items with no length hasn't been seen.
-- The Elvanto browser window on Windows: opening, minimising, closing on Quit and Restart, and staying signed in after a restart.
+- Whether the services and plans read from the real Elvanto are right. Signing in with 2FA works on Reuben's laptop (29 December 2026). The stand-in copies the page structure noted on 29 December 2026. A plan with headings or items with no length hasn't been seen.
+- The Elvanto browser window on Windows: minimising, closing on Quit and Restart, and staying signed in after a restart.
 - Update and Restart on a real PC. Tested under wine with a stand-in for GitHub, and the download alone against the real repo.
 - The running order and its two clocks on a real PC or phone. A test on 29 December 2026 was blocked, see below.
 - Adding it to a real home screen, and saving a PDF when opened from there. On Android over plain HTTP it is a shortcut that opens in the browser; full screen needs HTTPS, which a tunnel gives.
