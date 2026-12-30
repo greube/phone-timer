@@ -75,7 +75,7 @@ func TestLink(t *testing.T) {
 	hub.hide(true)
 	wait("cleared", func() bool { return bar(stage).Mode == "" })
 	hub.hide(false)
-	wait("back", func() bool { return bar(stage).Mode == "run" })
+	wait("back", func() bool { return bar(stage).Mode == "soon" })
 
 	get := func(path string) (*http.Response, string) {
 		r := httptest.NewRequest("GET", path, nil)
@@ -107,7 +107,7 @@ func TestLink(t *testing.T) {
 	wait("noticed", func() bool { stage.mu.Lock(); defer stage.mu.Unlock(); return !stage.linked })
 	was := bar(stage)
 	time.Sleep(1100 * time.Millisecond)
-	if f := bar(stage); f.Mode != "run" || f.Label != "Preaching" || f.Text >= was.Text {
+	if f := bar(stage); f.Mode != "soon" || f.Label != "Preaching" || f.Text >= was.Text {
 		t.Error("stopped counting", was, f)
 	}
 
@@ -123,7 +123,7 @@ func TestLink(t *testing.T) {
 		t.Error(r.StatusCode)
 	}
 	hub.displayGone()
-	if bar(hub).Mode != "run" {
+	if bar(hub).Mode != "soon" {
 		t.Error("nobody shows the bar", bar(hub))
 	}
 }

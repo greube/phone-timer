@@ -103,3 +103,24 @@ func TestFlow(t *testing.T) {
 		t.Error("not restored after restart")
 	}
 }
+
+func TestBlueFromFiveMinutes(t *testing.T) {
+	now := ten
+	s := logStore(t, &now)
+	s.saveCue(Cue{ID: "a", Kind: "length", Seconds: 600}, -1)
+	s.start("a")
+	for _, c := range []struct {
+		at   time.Duration
+		want Frame
+	}{{299 * time.Second, Frame{"run", "05:01", ""}}, {300 * time.Second, Frame{"soon", "05:00", ""}}, {599 * time.Second, Frame{"soon", "00:01", ""}}, {603 * time.Second, Frame{"over", "-00:03", ""}}} {
+		now = ten.Add(c.at)
+		if f, _ := s.frame(""); f != c.want {
+			t.Errorf("%v: got %v, want %v", c.at, f, c.want)
+		}
+	}
+	now = ten.Add(400 * time.Second)
+	s.pause(true)
+	if f, _ := s.frame(""); f.Mode != "paused" {
+		t.Error(f)
+	}
+}

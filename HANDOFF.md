@@ -14,7 +14,7 @@ A Windows program that lays a countdown bar over the backstage display and is co
 - Overlay a timer on an existing backstage display: a Windows PC with a fullscreen browser window.
 - Cover only the red bar at the top. Everything below it must stay visible. `test/display.png` is his screenshot.
 - Count down a length, or to a finish time.
-- At zero, go red and count over.
+- At 5 minutes left, go blue. At zero, go red and count over.
 - A few people control it from phones, with no PIN.
 - The phone page must be super simple and as clean as possible: a + button, a list of timers to trigger through the service, and each timer editable.
 - Keep a log of each service: what went over time, when timers were changed, and true segment times despite mis-taps and quick stops.
@@ -60,7 +60,7 @@ One Go program, no installer, no runtime dependencies.
 
 - The bar covers the top 30% of the screen, which matches the red bar in the screenshot. Height and screen are adjustable from the phone. With two or more screens, it defaults to the second.
 - The window is always on top, click-through and never takes focus. It is hidden when no timer is set, so the original bar shows again.
-- Green while running, grey when paused, red (`#CC0000`) from zero. Overtime reads `-03:14`, matching the existing display. The green is a guess: Reuben hasn't said what colour his bar is before it goes over.
+- Green while running, blue (`#0050B4`) from 5 minutes left, grey when paused, red (`#CC0000`) from zero. A timer of 5 minutes or less is blue from the start. Overtime reads `-03:14`, matching the existing display. The green is a guess: Reuben hasn't said what colour his bar is before it goes over.
 - Finish times use the PC's clock, not the phone's. A time up to an hour ago starts in overtime; anything older means tomorrow. Finish-time timers can't be paused.
 - **Two clocks.** Tapping a timer starts a section: its section clock counts up and its countdown goes on stage. Pause, Clear, −1 and +1 only touch the stage. The section clock stops when another section starts, at **End service**, or from its own menu.
 - **The section clock's menu.** Tap the section time: **Pause section time**, **Start again from 0:00** and **Clear this section**. Reuben chose this over always-visible buttons, so it can't be mixed up with the stage's Pause and Clear. While it's paused, **Resume** is always in sight. The report leaves paused time out of the section but says how long it was. Clear stops both clocks, leaves all of that section out of the totals and keeps the service going. Undo works for each. In the log these are `hold`, `go`, `again` and `drop`.

@@ -12,7 +12,7 @@
 <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
 <title>EastTimers</title>
 <style>
-:root{color-scheme:dark;--panel:#1c1c1c;--raise:#2e2e2e;--dim:#a6a6a6;--go:#006e32;--over:#c00}
+:root{color-scheme:dark;--panel:#1c1c1c;--raise:#2e2e2e;--dim:#a6a6a6;--go:#006e32;--soon:#0050b4;--over:#c00}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
 html,body{margin:0;background:#000;color:#fff;font:18px/1.35 Arial,Helvetica,sans-serif}
@@ -37,7 +37,7 @@ h1{min-width:0}h1 button{font-size:21px}
 
 #live{flex:1;min-width:0;background:var(--panel);border-radius:14px;padding:6px 12px 12px;margin:4px 0}
 #bar{border-radius:10px;padding:14px 10px;text-align:center;background:var(--go)}
-#bar.over{background:var(--over)}#bar.paused{background:#464646}#bar.off{background:#000;color:var(--dim)}#bar.off b{font-size:30px}
+#bar.soon{background:var(--soon)}#bar.over{background:var(--over)}#bar.paused{background:#464646}#bar.off{background:#000;color:var(--dim)}#bar.off b{font-size:30px}
 #bar b{display:block;font-size:min(18vw,84px);line-height:1;font-variant-numeric:tabular-nums}
 #bar.long b{font-size:min(14vw,66px)}
 #bar span{display:block;font-size:16px;margin-top:6px}
@@ -235,9 +235,9 @@ function draw(){
     $('hold').firstElementChild.textContent=(sec.paused?'Resume':'Pause')+' section time'; $('hold').lastElementChild.textContent=t?'The stage countdown '+(t.paused?'stays paused':'carries on'):'';
     $('track').hidden=!plan; if(plan)$('track').firstElementChild.style.width=Math.min(100,took/plan*100)+'%';
     // The countdown on stage.
-    const [txt,over]=on?clock(t.paused?t.left:t.left-(performance.now()-got)):['Stage clear'];
+    const left=on&&(t.paused?t.left:t.left-(performance.now()-got)), [txt,over]=on?clock(left):['Stage clear'];
     $('clock').textContent=txt; $('note').textContent=!t?'This section has no countdown':!on?'The section is still being timed':t.paused?'Stage countdown, paused':'Stage countdown'+(t.kind==='time'&&here>=0&&st.cues[here].kind==='time'?' u'+when(st.cues[here]).slice(1):'');
-    $('bar').className=(!on?'off':over?'over':t.paused?'paused':'')+(on&&txt.length>6?' long':'');
+    $('bar').className=(!on?'off':over?'over':t.paused?'paused':left<=300000?'soon':'')+(on&&txt.length>6?' long':'');
     $('ctl').hidden=!on; $('show').hidden=!t||on; $('setLen').hidden=!!t||here<0; $('penNow').hidden=here<0;
     if(t){$('pause').hidden=t.kind==='time'; $('pause').textContent=t.paused?'Resume':'Pause'}
   }

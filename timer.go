@@ -656,9 +656,11 @@ func (s *Store) wait() time.Duration {
 	return nextSecond(t.remaining(now))
 }
 
+const soon = 5 * time.Minute // from here the countdown is blue
+
 // Frame is everything the bar needs to draw. A zero Mode means "show nothing".
 type Frame struct {
-	Mode  string // "", "run", "over", "paused", "address", "identify"
+	Mode  string // "", "run", "soon", "over", "paused", "address", "identify"
 	Text  string
 	Label string
 }
@@ -679,6 +681,8 @@ func (s *Store) frameIn(d time.Duration, address string) (Frame, Settings) {
 			m = "over"
 		} else if t.Paused {
 			m = "paused"
+		} else if t.remaining(now) <= soon {
+			m = "soon"
 		}
 		return Frame{m, txt, t.Label}, set
 	case now.Before(s.identifyUntil) && s.displayed(now) == "":
