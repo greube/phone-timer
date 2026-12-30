@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -9,7 +10,8 @@ import (
 // Tap is one thing that happened, as written in the log. Taps are only ever added.
 type Tap struct {
 	At time.Time `json:"t"`
-	Do string    `json:"do"` // open, start, adjust, pause, resume, hide, show, undo, edit, load, finish, stop, end.
+	Do string    `json:"do"` // open, start, adjust, pause, resume, hide, show, undo, edit, load, finish, stop, end,
+	// and for the section clock: hold, go, again (from zero) and drop (it doesn't count).
 	// clear is from before sections, when clearing the stage also ended the segment
 	Cue     string    `json:"cue,omitempty"`
 	Label   string    `json:"label,omitempty"`
@@ -52,12 +54,13 @@ type Segment struct {
 	Before  bool      `json:"before,omitempty"`  // before the service started
 	Gap     bool      `json:"gap,omitempty"`     // no timer on screen
 	Running bool      `json:"running,omitempty"` // still on screen
+	Paused  bool      `json:"paused,omitempty"`  // running, but its clock is paused
 	Unknown bool      `json:"unknown,omitempty"` // never stopped, so nobody knows how long it took
 	Result  string    `json:"result"`            // over, ok, under, or empty
 	Says    string    `json:"says"`              // the result in words
 	cue     string
-	since   time.Time // the part going on now started here
-	prior   int       // seconds of the parts before it
+	part    time.Duration // the part going on now, to the millisecond
+	prior   int           // seconds of the parts before it
 }
 
 type Line struct {
@@ -92,12 +95,44 @@ const (
 
 // run is one stretch of a timer being on screen.
 type run struct {
-	first      Tap
-	start, end time.Time
-	open       bool // still on screen
-	set        int
-	line       int // its line in the list
-	notes      []string
+	first Tap
+	from  time.Time // when it came on screen
+	end   time.Time
+	open  bool // still on screen
+	tally
+	set   int
+	line  int // its line in the list
+	notes []string
+}
+
+// tally is the section clock of a run.
+type tally struct {
+	start time.Time     // from, unless it was started again from zero
+	held  time.Time     // paused since then. It stays set if the section ended like that
+	away  time.Duration // paused before that
+	lost  time.Duration // what was on the clock when it was started again
+	again bool
+}
+
+func (r *run) paused(end time.Time) time.Duration {
+	if r.held.IsZero() {
+		return r.away
+	}
+	return r.away + end.Sub(r.held)
+}
+
+func (r *run) took(end time.Time) time.Duration { return end.Sub(r.start) - r.paused(end) }
+
+// carryOn makes next, which is the same section, part of this run.
+func (r *run) carryOn(next run) {
+	if next.again {
+		next.lost += r.took(r.end)
+		r.tally = next.tally
+	} else {
+		r.away = r.paused(r.end) + next.away
+		r.held = next.held
+	}
+	r.end, r.open = next.end, next.open
 }
 
 func (r run) short() bool {
@@ -105,7 +140,7 @@ func (r run) short() bool {
 	if p := time.Duration(r.first.Planned) * time.Second / 3; p > 0 {
 		limit = min(limit, p)
 	}
-	return !r.open && r.end.Sub(r.start) < limit
+	return !r.open && r.end.Sub(r.from) < limit
 }
 
 func hm(t time.Time) string { return t.Format("3:04 PM") }
@@ -155,6 +190,7 @@ func readTaps(taps []Tap) (runs []run, lines []Line, sheet *Sheet) {
 	}
 	var adjusted, noted int // the line and total of the change being added to
 	var last Tap
+	var back func() // how to undo the last thing, unless it was a start or the end of a section
 	for _, t := range taps {
 		r := cur()
 		switch t.Do {
@@ -170,8 +206,9 @@ func readTaps(taps []Tap) (runs []run, lines []Line, sheet *Sheet) {
 			}
 		case "start":
 			stop(t.At)
+			back = nil
 			say(t.At, "start", "%s started", called(t.Label))
-			n := run{first: t, start: t.At, open: true, set: t.Set, line: len(lines) - 1}
+			n := run{first: t, from: t.At, tally: tally{start: t.At}, open: true, set: t.Set, line: len(lines) - 1}
 			if t.Finish.IsZero() && t.Set != t.Planned {
 				n.notes = append(n.notes, "Set to "+span(t.Set)+" before it started")
 			}
@@ -183,8 +220,46 @@ func readTaps(taps []Tap) (runs []run, lines []Line, sheet *Sheet) {
 			stop(t.At)
 			say(t.At, "note", "Report stopped")
 		case "finish":
+			back = nil
+			if r == nil {
+				back = func() {}
+			}
 			stop(t.At)
 			say(t.At, "note", "Service ended")
+		case "hold", "go", "again":
+			if r == nil {
+				break
+			}
+			was, line := r.tally, len(lines)
+			switch t.Do {
+			case "hold":
+				r.held = t.At
+				say(t.At, "change", "%s: section time paused", called(r.first.Label))
+			case "go":
+				say(t.At, "change", "%s: section time resumed after %s", called(r.first.Label), amount(secs(t.At.Sub(r.held))))
+				r.away, r.held = r.paused(t.At), time.Time{}
+			case "again":
+				r.tally = tally{start: t.At, lost: r.lost + r.took(t.At), again: true}
+				say(t.At, "change", "%s: section time started again from 0:00", called(r.first.Label))
+			}
+			i := len(runs) - 1
+			back = func() {
+				runs[i].tally = was
+				lines[line].Text += " (undone)"
+				lines[line].Kind = "ignored"
+			}
+		case "drop": // all of it, as that's the time the phone was showing
+			if r == nil {
+				break
+			}
+			was, line, cue := runs, len(lines), r.first.Cue
+			say(t.At, "stop", "%s cleared, not counted", called(r.first.Label))
+			runs = slices.DeleteFunc(slices.Clone(runs), func(r run) bool { return r.first.Cue == cue })
+			back = func() {
+				runs = was
+				lines[line].Text += " (undone)"
+				lines[line].Kind = "ignored"
+			}
 		case "hide", "show":
 			if r != nil && t.Do == "hide" {
 				say(t.At, "change", "%s: stage cleared", called(r.first.Label))
@@ -201,12 +276,17 @@ func readTaps(taps []Tap) (runs []run, lines []Line, sheet *Sheet) {
 				say(t.At, "stop", "%s stopped", called(r.first.Label))
 			}
 		case "undo": // take back the last start, or the end
+			if back != nil {
+				back()
+				back = nil
+				break
+			}
 			n := len(runs)
 			if r != nil {
 				lines[r.line].Text += " (undone)"
 				lines[r.line].Kind = "ignored"
 				runs = runs[:n-1]
-				if n > 1 && runs[n-2].end.Equal(r.start) {
+				if n > 1 && runs[n-2].end.Equal(r.from) {
 					runs[n-2].open = true
 				}
 			} else if r == nil && n > 0 {
@@ -217,9 +297,9 @@ func readTaps(taps []Tap) (runs []run, lines []Line, sheet *Sheet) {
 			}
 		case "pause", "resume":
 			if r != nil {
-				say(t.At, "change", "%s: countdown %sd", called(r.first.Label), t.Do)
+				say(t.At, "change", "%s: stage countdown %sd", called(r.first.Label), t.Do)
 				if t.Do == "pause" {
-					r.notes = append(r.notes, "Paused at "+hm(t.At))
+					r.notes = append(r.notes, "Stage countdown paused at "+hm(t.At))
 				}
 			}
 		case "adjust":
@@ -273,14 +353,14 @@ func readTaps(taps []Tap) (runs []run, lines []Line, sheet *Sheet) {
 // join makes one run of a timer that was stopped and started again, or tapped again while running.
 func join(runs []run, lines []Line) (out []run) {
 	for _, r := range runs {
-		if n := len(out); n > 0 && out[n-1].first.Cue == r.first.Cue && r.start.Sub(out[n-1].end) <= sameAgain {
+		if n := len(out); n > 0 && out[n-1].first.Cue == r.first.Cue && r.from.Sub(out[n-1].end) <= sameAgain {
 			p := &out[n-1]
-			if gap := r.start.Sub(p.end).Round(time.Second); gap > 0 {
+			if gap := r.from.Sub(p.end).Round(time.Second); gap > 0 {
 				p.notes = append(p.notes, fmt.Sprintf("Stopped and started again %s later", amount(int(gap.Seconds()))))
 			} else {
-				p.notes = append(p.notes, "Restarted at "+hm(r.start))
+				p.notes = append(p.notes, "Restarted at "+hm(r.from))
 			}
-			p.end, p.open = r.end, r.open
+			p.carryOn(r)
 			p.notes = append(p.notes, r.notes...)
 			continue
 		}
@@ -297,24 +377,27 @@ func dropMisTaps(runs []run, lines []Line) (out []run) {
 			continue
 		}
 		from := i
-		for i+1 < len(runs) && runs[i+1].short() && runs[i+1].start.Equal(runs[i].end) {
+		for i+1 < len(runs) && runs[i+1].short() && runs[i+1].from.Equal(runs[i].end) {
 			i++
 		}
 		n := len(out)
-		joined := n > 0 && out[n-1].end.Equal(runs[from].start)
+		joined := n > 0 && out[n-1].end.Equal(runs[from].from)
 		var next *run
-		if i+1 < len(runs) && runs[i+1].start.Equal(runs[i].end) {
+		if i+1 < len(runs) && runs[i+1].from.Equal(runs[i].end) {
 			next = &runs[i+1]
 		}
 		why := " (up for a moment, not counted)"
 		if joined && next != nil && next.first.Cue == out[n-1].first.Cue { // back to the one it interrupted
 			why = " (mis-tap, not counted)"
 			lines[next.line].Text = called(next.first.Label) + " back on"
-			out[n-1].end, out[n-1].open = next.end, next.open
+			out[n-1].carryOn(*next)
 			out[n-1].notes = append(out[n-1].notes, next.notes...)
 		} else if next != nil {
 			why = " (skipped past, not counted)"
-			next.start = runs[from].start
+			next.from = runs[from].from
+			if !next.again {
+				next.start = next.from
+			}
 		}
 		for _, r := range runs[from : i+1] {
 			lines[r.line].Text += why
@@ -354,8 +437,8 @@ func workOut(taps []Tap, now time.Time, running bool) ServiceLog {
 	var ended time.Time
 	for i, r := range runs {
 		if i > 0 {
-			if gap := r.start.Sub(ended); gap > worthNote {
-				out.Segments = append(out.Segments, Segment{Label: "No timer", Start: ended, Took: secs(gap), Gap: true, Before: known && r.start.Before(begins)})
+			if gap := r.from.Sub(ended); gap > worthNote {
+				out.Segments = append(out.Segments, Segment{Label: "No timer", Start: ended, Took: secs(gap), Gap: true, Before: known && r.from.Before(begins)})
 			}
 		}
 		end := r.end
@@ -363,23 +446,39 @@ func workOut(taps []Tap, now time.Time, running bool) ServiceLog {
 			end = now
 		}
 		ended = end
-		took := secs(end.Sub(r.start))
+		took := secs(r.took(end))
+		if away := secs(r.paused(end)); away > 0 {
+			r.notes = append(r.notes, "Section time paused for "+amount(away)+", not counted")
+		}
+		running, paused := r.open && running, r.open && running && !r.held.IsZero()
 		if j, ok := row[r.first.Cue]; ok { // back to an earlier one
 			g := &out.Segments[j]
+			if r.again { // from zero, so what it had before doesn't count either
+				r.lost += time.Duration(g.Took) * time.Second
+				if parts[r.first.Cue] > 1 {
+					g.Notes = g.Notes[1:]
+				}
+				g.Over -= g.Took
+				g.Took, g.Start, parts[r.first.Cue] = 0, r.start, 0
+			}
 			parts[r.first.Cue]++
-			g.prior, g.since = g.Took, r.start
+			g.prior, g.part, g.Paused = g.Took, r.took(end), paused
 			g.Took += took
 			g.Over += took
-			g.Running, g.Unknown = r.open && running, r.open && !running
+			g.Running, g.Unknown = running, r.open && !running
 			g.Notes = append(g.Notes, r.notes...)
 			if parts[r.first.Cue] == 2 {
 				g.Notes = append([]string{""}, g.Notes...)
 			}
-			g.Notes[0] = fmt.Sprintf("In %d parts", parts[r.first.Cue])
+			if parts[r.first.Cue] > 1 {
+				g.Notes[0] = fmt.Sprintf("In %d parts", parts[r.first.Cue])
+			}
+			g.noteAgain(r)
 			continue
 		}
 		g := Segment{Label: called(r.first.Label), Songs: r.first.Songs, Start: r.start, Planned: r.first.Planned, Took: took, Over: took - r.first.Planned,
-			Notes: r.notes, Running: r.open && running, Unknown: r.open && !running, cue: r.first.Cue, since: r.start}
+			Notes: r.notes, Running: running, Paused: paused, Unknown: r.open && !running, cue: r.first.Cue, part: r.took(end)}
+		g.noteAgain(r)
 		if !r.first.Finish.IsZero() && r.first.Planned == 0 {
 			g.Until = hm(r.first.Finish)
 			g.Over = secs(end.Sub(r.first.Finish))
@@ -416,6 +515,12 @@ func workOut(taps []Tap, now time.Time, running bool) ServiceLog {
 	return out
 }
 
+func (g *Segment) noteAgain(r run) {
+	if lost := secs(r.lost); r.again && lost > 0 {
+		g.Notes = append(g.Notes, "Started again from 0:00 at "+hm(r.start)+", "+amount(lost)+" before that not counted")
+	}
+}
+
 const onTime = 30 // seconds either way that still count as on time
 
 func judge(over int) (result, says string) {
@@ -440,6 +545,9 @@ func (l *ServiceLog) sumUp(recording bool) {
 			g.Says, lost = "Not stopped", true
 		case g.Running:
 			g.Result, g.Says = "live", "Now"
+			if g.Paused {
+				g.Says = "Paused"
+			}
 			if g.Over > 0 && (g.Planned > 0 || g.Until != "") {
 				g.Result, g.Says = "over", span(g.Over)+" over so far"
 			}

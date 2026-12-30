@@ -27,16 +27,19 @@ type Timer struct {
 // Section is the part of the service going on now. Its time runs from when it started until another one
 // starts or the service ends, whatever happens to the countdown on stage.
 type Section struct {
-	Cue     string    `json:"cue"`
-	Service string    `json:"service,omitempty"`
-	Label   string    `json:"label"`
-	Songs   string    `json:"songs,omitempty"` // for a song set
-	Start   time.Time `json:"start"`
-	Planned int       `json:"planned"` // seconds, 0 if it has no length
+	Cue     string        `json:"cue"`
+	Service string        `json:"service,omitempty"`
+	Label   string        `json:"label"`
+	Songs   string        `json:"songs,omitempty"` // for a song set
+	Start   time.Time     `json:"start"`
+	Planned int           `json:"planned"`        // seconds, 0 if it has no length
+	Held    time.Time     `json:"held,omitzero"`  // paused since then
+	Away    time.Duration `json:"away,omitempty"` // paused before that
 }
 
 // before is what Undo goes back to.
 type before struct {
+	did     string // start, end, hold, go, again or drop
 	timer   *Timer
 	section *Section
 	cur     Current // the report then
@@ -406,6 +409,50 @@ func (s *Store) moveCue(id string, by int) {
 	}
 }
 
+// took is how long the section has gone for, without the time it was paused.
+func (c *Section) took(now time.Time) time.Duration {
+	if !c.Held.IsZero() {
+		now = c.Held
+	}
+	return now.Sub(c.Start) - c.Away
+}
+
+// change does one of the things people can do to the section clock itself: hold it, let it go on, start it
+// again from zero, or drop the section. id is the section the phone was showing, in case it has moved on.
+func (s *Store) change(do, id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, now := s.section, s.now()
+	if c == nil || id != c.Cue {
+		return
+	}
+	was := *c
+	back := &before{do, s.timer, &was, s.cur}
+	switch do {
+	case "hold":
+		if !c.Held.IsZero() {
+			return
+		}
+		c.Held = now
+	case "go":
+		if c.Held.IsZero() {
+			return
+		}
+		c.Away += now.Sub(c.Held)
+		c.Held = time.Time{}
+	case "again":
+		if c.Held.IsZero() && c.took(now) < 2*time.Second {
+			return // two phones tapped it together
+		}
+		c.Start, c.Away, c.Held = now, 0, time.Time{}
+	case "drop":
+		s.timer, s.section = nil, nil
+	}
+	s.note(Tap{Do: do})
+	s.undo, s.undoUntil = back, now.Add(undoFor)
+	s.save()
+}
+
 func newTimer(c Cue, now time.Time) (*Timer, error) {
 	t := &Timer{Cue: c.ID, Kind: c.Kind, Label: c.Label, End: now.Add(time.Duration(c.Seconds) * time.Second)}
 	if c.Kind == "time" {
@@ -439,7 +486,7 @@ func (s *Store) start(id string) error {
 	if c.Kind == "time" {
 		tap.Finish = t.End
 	}
-	was := &before{s.timer, s.section, s.cur}
+	was := &before{"start", s.timer, s.section, s.cur}
 	s.follow(c.Service)
 	s.note(tap)
 	s.undo, s.undoUntil = was, now.Add(undoFor) // a mis-tap can be taken back
@@ -505,7 +552,7 @@ func (s *Store) hide(on bool) {
 func (s *Store) finish() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.section == nil && s.timer == nil {
+	if s.section == nil && s.timer == nil && s.recording() == "" {
 		return
 	}
 	s.note(Tap{Do: "finish"})
@@ -513,7 +560,7 @@ func (s *Store) finish() {
 		v.Done = true
 	}
 	s.cur.Ended = true
-	s.undo, s.undoUntil = &before{s.timer, s.section, s.cur}, s.now().Add(undoFor)
+	s.undo, s.undoUntil = &before{"end", s.timer, s.section, s.cur}, s.now().Add(undoFor)
 	s.timer, s.section = nil, nil
 	s.save()
 }
@@ -528,7 +575,13 @@ func (s *Store) restore() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.undo != nil && s.now().Before(s.undoUntil.Add(time.Second)) { // a second more, for a tap already on its way
-		if s.section == nil { // the service had been ended
+		if u := s.undo; u.did == "hold" || u.did == "go" || u.did == "again" { // only the section clock changed
+			s.note(Tap{Do: "undo"})
+			s.section.Start, s.section.Away, s.section.Held, s.undo = u.section.Start, u.section.Away, u.section.Held, nil
+			s.save()
+			return
+		}
+		if s.undo.did == "end" {
 			s.cur.Ended = false
 			if v := s.serviceByID(s.cur.Service); v != nil {
 				v.Done = false

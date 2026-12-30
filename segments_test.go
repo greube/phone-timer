@@ -80,7 +80,19 @@ func TestSegments(t *testing.T) {
 			"A 6:40/5:00 [In 3 parts] | B 3:20/3:00 [In 2 parts]"},
 		{"really short item", "0 start A 5:00\n300 start B 0:30\n315 start C 4:00\n555 clear", "A 5:00/5:00 | B 0:15/0:30 | C 4:00/4:00"},
 		{"short item, mis-tapped", "0 start A 5:00\n100 start B 0:30\n105 start A 5:00\n300 clear", "A 5:00/5:00"},
-		{"paused", "0 start A 5:00\n60 pause\n120 resume\n360 clear", "A 6:00/5:00 [Paused at 10:01 AM]"},
+		{"section paused", "0 start A 5:00\n60 hold\n190 go\n400 start B 3:00\n580 clear", "A 4:30/5:00 [Section time paused for 2:10, not counted] | B 3:00/3:00"},
+		{"paused twice, ended paused", "0 start A 5:00\n60 hold\n70 go\n100 hold\n160 start B 3:00\n340 clear", "A 1:30/5:00 [Section time paused for 1:10, not counted] | B 3:00/3:00"},
+		{"mis-tap while paused", "0 start A 5:00\n60 hold\n120 start B 3:00\n125 start A 5:00\n300 clear", "A 4:00/5:00 [Section time paused for 1 min, not counted]"},
+		{"undo a start while paused", "0 start A 5:00\n60 hold\n120 start B 3:00\n123 undo\n180 go\n300 clear", "A 3:00/5:00 [Section time paused for 2 min, not counted]"},
+		{"pause undone", "0 start A 5:00\n60 hold\n63 undo\n300 clear", "A 5:00/5:00"},
+		{"resume undone", "0 start A 5:00\n60 hold\n120 go\n123 undo\n180 go\n300 clear", "A 3:00/5:00 [Section time paused for 2 min, not counted]"},
+		{"again", "0 start W 1:00\n60 start A 5:00\n120 again\n420 clear", "W 1:00/1:00 | A 5:00/5:00 [Started again from 0:00 at 10:02 AM, 1 min before that not counted]"},
+		{"again undone", "0 start A 5:00\n60 again\n63 undo\n300 clear", "A 5:00/5:00"},
+		{"again when back to it", "0 start A 5:00\n200 start B 3:00\n300 start A 5:00\n340 again\n400 clear", "A 1:00/5:00 [Started again from 0:00 at 10:05 AM, 4 min before that not counted] | B 1:40/3:00"},
+		{"dropped", "0 start A 5:00\n300 start B 3:00\n400 drop\n410 start B 3:00\n590 clear", "A 5:00/5:00 | Notimer 1:50 | B 3:00/3:00"},
+		{"drop undone", "0 start A 5:00\n300 start B 3:00\n400 drop\n403 undo\n480 clear", "A 5:00/5:00 | B 3:00/3:00"},
+		{"dropped, then ended", "0 start A 5:00\n300 start B 3:00\n400 drop\n410 finish\n412 undo\n420 finish", "A 5:00/5:00"},
+		{"paused", "0 start A 5:00\n60 pause\n120 resume\n360 clear", "A 6:00/5:00 [Stage countdown paused at 10:01 AM]"},
 	} {
 		if g := table(workOut(script(t, c.taps), ten.Add(time.Hour), false)); g != c.want {
 			t.Errorf("%s:\n got %s\nwant %s", c.name, g, c.want)

@@ -108,6 +108,12 @@ func (s *Store) startReport() {
 			tap.Finish = t.End
 		}
 		s.write(tap)
+		if !sec.Held.IsZero() {
+			s.write(Tap{At: now, Do: "hold"})
+		}
+	}
+	if s.undo != nil && s.undo.did != "start" && s.undo.did != "end" {
+		s.undo = nil // the new report knows nothing of it
 	}
 	s.save()
 }
@@ -269,14 +275,14 @@ func (s *Store) sectionNow(now time.Time) (section map[string]any, done map[stri
 	}
 	sec := s.section
 	if sec != nil {
-		section = map[string]any{"cue": sec.Cue, "service": sec.Service, "label": sec.Label, "songs": sec.Songs, "ms": now.Sub(sec.Start).Milliseconds(), "planned": sec.Planned, "recording": on}
+		section = map[string]any{"cue": sec.Cue, "service": sec.Service, "label": sec.Label, "songs": sec.Songs, "ms": sec.took(now).Milliseconds(), "planned": sec.Planned, "paused": !sec.Held.IsZero(), "recording": on}
 	}
 	for _, g := range l.Segments {
 		switch {
 		case g.Gap:
 		case sec != nil && g.cue == sec.Cue:
 			if g.Running {
-				section["ms"], section["planned"] = int64(g.prior)*1000+now.Sub(g.since).Milliseconds(), g.Planned
+				section["ms"], section["planned"] = int64(g.prior)*1000+g.part.Milliseconds(), g.Planned
 			}
 		default:
 			done[g.cue] = map[string]string{"result": g.Result, "says": g.Says}

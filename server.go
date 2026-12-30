@@ -143,8 +143,9 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 		if elsewhere != "" {
 			list = s.display.Screens
 		}
-		undo := int64(0) // milliseconds left to undo
+		undo, did := int64(0), "" // milliseconds left to undo
 		if s.undo != nil {
+			did = s.undo.did
 			undo = max(0, s.undoUntil.Sub(now).Milliseconds())
 		}
 		out := map[string]any{"ver": s.ver, "now": now.UnixMilli(), "tz": off, "settings": s.set, "screens": list,
@@ -153,7 +154,7 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 			"view": view, "services": append([]Service{}, s.services...), "changed": s.serviceByID(view) != nil && s.serviceByID(view).Next != nil,
 			"elvanto":   s.elvantoNow,
 			"recording": s.recording() != "",
-			"undo":      undo}
+			"undo":      undo, "did": did}
 		section, done := s.sectionNow(now)
 		out["section"], out["done"] = section, done
 		if t := s.timer; t != nil {
@@ -221,6 +222,8 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 			s.pause(true)
 		case "resume":
 			s.pause(false)
+		case "hold", "go", "again", "drop":
+			s.change(r.PathValue("do"), b.ID)
 		case "clear":
 			s.hide(true)
 		case "show":

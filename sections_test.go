@@ -130,3 +130,105 @@ func TestOldStateFile(t *testing.T) {
 		t.Error("no section for the timer on screen")
 	}
 }
+
+// What the section clock's own menu does, on phones and in the report alike, and that Undo takes each back.
+func TestSectionClockMenu(t *testing.T) {
+	now := wall()
+	s := logStore(t, &now)
+	step := func(sec int) { now = now.Add(time.Duration(sec) * time.Second) }
+	s.saveCue(Cue{ID: "a", Kind: "length", Label: "A", Seconds: 300}, -1)
+	s.saveCue(Cue{ID: "b", Kind: "length", Label: "B", Seconds: 600}, -1)
+	sees := func(want int, paused bool) {
+		t.Helper()
+		for _, on := range []bool{true, false} { // the report's sum, and the one used when nothing is recorded
+			stopped := s.cur.Stopped
+			s.cur.Stopped = stopped || !on
+			sec, _ := s.sectionNow(now)
+			s.cur.Stopped = stopped
+			if sec == nil || sec["ms"] != int64(want*1000) || sec["paused"] != paused {
+				t.Fatalf("recording %v: want %d s, got %v", on, want, sec)
+			}
+		}
+	}
+	s.start("a")
+	step(60)
+	s.change("hold", "a")
+	step(100)
+	s.change("hold", "a") // a second phone
+	step(30)
+	sees(60, true)
+	if s.timer.remaining(now) != 110*time.Second {
+		t.Error("the stage should carry on", s.timer.remaining(now))
+	}
+	s.flush()
+	r := newStore(s.path)
+	if sec, _ := r.sectionNow(now); sec["ms"] != int64(60000) || sec["paused"] != true {
+		t.Error("lost in a restart", sec)
+	}
+	s.change("go", "a")
+	step(3)
+	sees(63, false)
+	s.adjust(60)
+	s.restore() // the resume, not the minute
+	step(7)
+	sees(60, true)
+	if s.timer.remaining(now) != 160*time.Second {
+		t.Error("undo touched the stage", s.timer.remaining(now))
+	}
+	s.change("go", "a")
+	step(40)
+	sees(100, false)
+	s.change("again", "a")
+	step(3)
+	sees(3, false)
+	s.restore()
+	sees(103, false)
+	s.change("drop", "b") // a phone that's behind
+	sees(103, false)
+	s.change("drop", "a")
+	if s.section != nil || s.timer != nil || s.recording() == "" {
+		t.Error("not cleared")
+	}
+	step(3)
+	s.restore()
+	sees(106, false)
+	if s.timer == nil {
+		t.Error("undo should bring the stage back too")
+	}
+	s.start("b")
+	step(120)
+	s.change("drop", "b")
+	step(20)
+	if _, done := s.sectionNow(now); len(done) != 1 || done["a"]["says"] == "" {
+		t.Error("only A was done", done)
+	}
+	s.finish()
+	if l := one(t, s, 1); len(l.Segments) != 1 || l.Took != 106 || s.recording() != "" {
+		t.Error(table(l))
+	}
+	s.restore() // the service goes on, with nothing running
+	if s.recording() == "" || s.section != nil {
+		t.Error("undo after a cleared section")
+	}
+}
+
+// A report started by hand while the section clock is paused keeps it paused.
+func TestReportStartedWhilePaused(t *testing.T) {
+	now := ten
+	s := logStore(t, &now)
+	s.saveCue(Cue{ID: "a", Kind: "length", Label: "A", Seconds: 300}, -1)
+	s.start("a")
+	s.stopReport()
+	now = now.Add(time.Minute)
+	s.change("hold", "a")
+	now = now.Add(2 * time.Second)
+	s.startReport()
+	s.restore() // nothing to take back in the new report
+	now = now.Add(time.Minute)
+	if sec, _ := s.sectionNow(now); sec["paused"] != true || sec["ms"] != int64(0) {
+		t.Error(sec)
+	}
+	if l := one(t, s, 2); len(l.Segments) != 1 || !l.Segments[0].Paused {
+		t.Error(table(l))
+	}
+}

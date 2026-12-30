@@ -44,7 +44,8 @@ h1{min-width:0}h1 button{font-size:21px}
 .row{display:flex;gap:8px}.row>*{flex:1;min-width:0}
 #live .row{margin-top:8px}#live .row{gap:6px}#live .row button,#show,#setLen{background:var(--raise)}#live .row button{font-size:16px;padding:0;white-space:nowrap}#show,#setLen{width:100%;margin-top:8px}
 #now{display:flex;align-items:center;gap:8px}#label{flex:1;min-width:0;font-size:22px;line-height:1.2;font-weight:bold;overflow-wrap:anywhere}
-#sec{display:block;font-variant-numeric:tabular-nums;margin:0 0 8px}#penNow{min-height:44px}
+#secBtn{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:6px 12px;margin:0 0 8px;background:var(--raise);text-align:left;font-size:16px}#sec{flex:1;min-width:0;font-variant-numeric:tabular-nums}#secHint{flex:none;color:var(--dim);font-weight:400;font-size:14px}#secBtn.held #secHint{color:#ffd479;font-weight:bold}
+#secMenu{display:grid;gap:6px;margin:0 0 10px}#secMenu button{min-height:48px;padding:6px 12px;background:var(--raise);text-align:left;font-size:16px}#secMenu small{display:block;margin:0;color:var(--dim);font-weight:400}#penNow{min-height:44px}
 .late{color:#ffb4ab}
 #track{height:5px;border-radius:3px;background:#ffffff38;overflow:hidden;margin-bottom:12px}#track i{display:block;height:100%;background:#fff}#track.late i{background:#ff6b5e}
 
@@ -119,7 +120,12 @@ button:disabled{opacity:.35}
   <section id="live" aria-label="Section going on now">
     <div id="now"><span id="label"></span><button class="edit" id="penNow"></button></div>
     <small id="songs" hidden></small>
-    <span id="sec"></span>
+    <button id="secBtn" aria-expanded="false" aria-controls="secMenu"><span id="sec"></span><span id="secHint"></span></button>
+    <div id="secMenu" hidden>
+      <button id="hold"><span></span><small></small></button>
+      <button id="again">Start again from 0:00<small>For a section started too early</small></button>
+      <button id="drop">Clear this section<small>Stops both clocks, and leaves it out of the report</small></button>
+    </div>
     <div id="track"><i></i></div>
     <div id="bar"><b id="clock"></b><span id="note"></span></div>
     <div class="row" id="ctl">
@@ -208,7 +214,7 @@ function when(c){
 }
 function el(tag,props,...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
 const PEN='<svg viewBox="0 0 24 24"><path d="M4 20l1-4L16.500 4.500a2.100 2.100 0 0 1 3 3L8 19z"/></svg>';
-let listKey='', screenKey='', at;
+let menu=null, listKey='', screenKey='', at;
 const span=ms=>{const s=Math.floor(ms/1000),p=x=>String(x).padStart(2,'0');return s>=3600?Math.floor(s/3600)+':'+p(Math.floor(s/60)%60)+':'+p(s%60):Math.floor(s/60)+':'+p(s%60)};
 const named=(name,songs)=>el('div',{className:'name'},el('b',{textContent:name}),...songs?[el('small',{textContent:songs})]:[]); // a song set says what's in it
 const go=c=>{gone=null;view=null;send('start',{id:c.id})};
@@ -217,12 +223,16 @@ function draw(){
   services();
   const t=st.timer, away=st.section&&st.section.service!==st.view?st.section:null, sec=away?null:st.section, on=t&&!t.hidden, here=sec?st.cues.findIndex(c=>c.id===sec.cue):-1;
   if(sec){
-    // The section clock: only moving on stops it.
-    const took=sec.ms+performance.now()-got, plan=sec.planned*1000, late=plan>0&&took-plan>=30000;
+    // The section clock. Nothing on stage stops it, only its own menu or moving on.
+    if(menu!==sec.cue)menu=null;
+    const took=sec.ms+(sec.paused?0:performance.now()-got), plan=sec.planned*1000, late=plan>0&&took-plan>=30000;
     $('label').textContent=sec.label||'Timer';
     $('songs').hidden=!sec.songs; $('songs').textContent=sec.songs;
     $('sec').textContent=!plan?span(took):took-plan>=1000?span(took)+', '+span(took-plan)+' over':span(took)+' of '+span(plan);
     $('sec').className=$('track').className=late?'late':'';
+    $('secBtn').className=sec.paused?'held':''; $('secHint').textContent=(sec.paused?'Paused ':'Section time ')+(menu?'\u25B4':'\u25BE'); $('secBtn').setAttribute('aria-expanded',!!menu);
+    $('secMenu').hidden=!menu&&!sec.paused; $('again').hidden=$('drop').hidden=!menu; // Resume is always in sight
+    $('hold').firstElementChild.textContent=(sec.paused?'Resume':'Pause')+' section time'; $('hold').lastElementChild.textContent=t?'The stage countdown '+(t.paused?'stays paused':'carries on'):'';
     $('track').hidden=!plan; if(plan)$('track').firstElementChild.style.width=Math.min(100,took/plan*100)+'%';
     // The countdown on stage.
     const [txt,over]=on?clock(t.paused?t.left:t.left-(performance.now()-got)):['Stage clear'];
@@ -231,7 +241,7 @@ function draw(){
     $('ctl').hidden=!on; $('show').hidden=!t||on; $('setLen').hidden=!!t||here<0; $('penNow').hidden=here<0;
     if(t){$('pause').hidden=t.kind==='time'; $('pause').textContent=t.paused?'Resume':'Pause'}
   }
-  const key=JSON.stringify([st.view,st.cues,sec&&sec.cue,sec&&sec.recording,st.done,!!away]);
+  const key=JSON.stringify([st.view,st.cues,sec&&sec.cue,sec&&sec.recording,st.recording,st.done,!!away]);
   if(key!==listKey){ // rebuild only on change, so taps are never lost
     listKey=key;
     const now=()=>el('li',{className:'on'+(sec.recording?' rec':'')},$('live'));
@@ -248,9 +258,10 @@ function draw(){
     if(!sec)$('spare').append($('live')); else if(here<0)rows.unshift(now()); // its timer was deleted
     $('list').replaceChildren(...rows);
     $('empty').hidden=rows.length>0; $('empty').firstChild.data=st.view?'Elvanto has no plan for this one yet.':'No timers yet.';
-    const next=sec?st.cues[here+1]:away||st.cues.some(c=>st.done[c.id])?null:st.cues[0];
-    $('foot').hidden=!next&&!sec; $('end').hidden=!sec||!next;
-    $('next').firstElementChild.textContent=next?(sec?'Next: ':'Start: ')+(next.label||when(next)):'End service';
+    const last=st.cues.map(c=>!!st.done[c.id]).lastIndexOf(true), idle=!sec&&!away&&last>=0&&st.recording; // a section was cleared, but the service goes on
+    const next=sec?st.cues[here+1]:idle?st.cues[last+1]:away||last>=0?null:st.cues[0];
+    $('foot').hidden=!next&&!sec&&!idle; $('end').hidden=!sec&&!idle||!next;
+    $('next').firstElementChild.textContent=next?(sec||idle?'Next: ':'Start: ')+(next.label||when(next)):'End service';
     $('next').lastElementChild.textContent=next&&next.label?when(next):'';
     $('next').onclick=()=>next?go(next):send('end');
     if(at!==(sec&&sec.cue)){ // keep what's going on now in view, with the one before it above
@@ -261,7 +272,7 @@ function draw(){
   $('report').firstElementChild.hidden=!st.recording; $('report').lastElementChild.textContent=st.recording?'Service report, recording':'Service report';
   const g=gone&&performance.now()<gone.until;
   $('toast').hidden=!(g||st.undo>performance.now()-got);
-  $('toastText').textContent=g?'Timer deleted':st.section?'Moved to '+(st.section.label||'Timer'):'Service ended';
+  $('toastText').textContent=g?'Timer deleted':{hold:'Section time paused',go:'Section time resumed',again:'Section time back to 0:00',drop:'Section cleared'}[st.did]||(st.section?'Moved to '+(st.section.label||'Timer'):'Service ended');
 
   $('cut').hidden=!(st.display==='off'&&st.section);
   $('where').hidden=!st.display; $('where').textContent='On the linked backstage PC, '+(st.display==='on'?'connected':'not connected. Check that it\'s on.');
@@ -418,6 +429,9 @@ $('undo').onclick=()=>{
 };
 $('pause').onclick=()=>send(st.timer&&st.timer.paused?'resume':'pause');
 $('clear').onclick=()=>send('clear'); $('show').onclick=()=>send('show');
+$('secBtn').onclick=()=>{menu=menu?null:st.section.cue;draw()};
+const clockDo=what=>{menu=null;gone=null;send(what,{id:st.section.cue})};
+$('hold').onclick=()=>clockDo(st.section.paused?'go':'hold'); $('again').onclick=()=>clockDo('again'); $('drop').onclick=()=>clockDo('drop');
 $('end').onclick=()=>{gone=null;send('end')};
 const editNow=()=>edit(st.cues.find(c=>c.id===st.section.cue));
 $('penNow').innerHTML=PEN; $('penNow').setAttribute('aria-label','Edit this section'); $('penNow').onclick=$('setLen').onclick=editNow;

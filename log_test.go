@@ -74,7 +74,7 @@ func TestLogWholeService(t *testing.T) {
 	s2.finish()
 	at(9000)
 	l := one(t, s2, 1)
-	want := "Welcome 3:00/3:00 | Preaching 34:00/30:00 [Set to 35:00 before it started; 1 min added at 10:03 AM; Paused at 10:06 AM] | Close 1:20/1:00"
+	want := "Welcome 3:00/3:00 | Preaching 34:00/30:00 [Set to 35:00 before it started; 1 min added at 10:03 AM; Stage countdown paused at 10:06 AM] | Close 1:20/1:00"
 	if table(l) != want || l.Running || l.Name != "Sunday AM" || *l.Late != 260 || l.Missed != nil {
 		t.Error(table(l), l.Name, *l.Late, l.Missed)
 	}
