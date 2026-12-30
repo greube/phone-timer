@@ -232,3 +232,22 @@ func TestReportStartedWhilePaused(t *testing.T) {
 		t.Error(table(l))
 	}
 }
+
+// A section always starts at 0:00 on phones, even when the report gives it the time of one skipped just before.
+func TestSectionStartsAtZero(t *testing.T) {
+	now := ten
+	s := logStore(t, &now)
+	for _, id := range []string{"a", "b", "c"} {
+		s.saveCue(Cue{ID: id, Kind: "length", Label: id, Seconds: 300}, -1)
+	}
+	for _, id := range []string{"a", "b", "c"} {
+		s.start(id)
+		if sec, _ := s.sectionNow(now); sec["ms"] != int64(0) {
+			t.Error(id, sec["ms"])
+		}
+		now = now.Add(8 * time.Second)
+	}
+	if sec, _ := s.sectionNow(now); sec["ms"] != int64(8000) {
+		t.Error(sec["ms"])
+	}
+}

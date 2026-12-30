@@ -72,8 +72,8 @@ try:
         bg = lambda: pg.evaluate("getComputedStyle(document.getElementById('bar')).backgroundColor")
         expect(pg.locator('#bar')).to_have_class('soon'); assert bg() == 'rgb(0, 80, 180)'; shot(11); pg.click('text="+1 min"'); expect(pg.locator('#bar')).to_have_class(''); assert bg() == 'rgb(0, 110, 50)'; pg.click('text="−1 min"')
         pg.click('#next'); text('#label', 'Close Service'); text('#next', 'End service'); expect(pg.locator('#end')).to_be_hidden(); shot(6)
-        pg.click('#next'); expect(pg.locator('#live')).to_be_hidden(); expect(pg.locator('#foot')).to_be_hidden(); expect(pg.locator('.done')).to_have_count(5); shot(7)  # the last three were only up for a moment
-        pg.click('#report'); expect(pg.locator('.seg')).to_have_count(5); expect(pg.locator('#recText')).to_have_text('Not recording')
+        pg.click('#next'); expect(pg.locator('#live')).to_be_hidden(); expect(pg.locator('#foot')).to_be_hidden(); expect(pg.locator('.done')).to_have_count(6); shot(7)  # Pray and Close were only up for a moment
+        pg.click('#report'); expect(pg.locator('.seg')).to_have_count(6); expect(pg.locator('#recText')).to_have_text('Not recording')
         assert not errors, errors
         print('ok')
 finally:

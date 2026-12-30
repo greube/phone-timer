@@ -202,7 +202,7 @@ func (s *Store) mirror(to string, st *farState) {
 	if t := st.Timer; t != nil {
 		left := time.Duration(t.Left) * time.Millisecond
 		n.timer = &Timer{Cue: t.Cue, Kind: t.Kind, Label: t.Label, Paused: t.Paused, Hidden: t.Hidden, Left: left, End: now.Add(left)}
-		if old != nil && old.timer != nil {
+		if old != nil && old.timer != nil && old.timer.Paused == t.Paused { // only one of End and Left is right, so not across a pause
 			// The network is never quite as quick twice. Small differences would only make the seconds uneven.
 			if d := n.timer.remaining(now) - old.timer.remaining(now); d.Abs() < 100*time.Millisecond {
 				n.timer.End, n.timer.Left = old.timer.End, old.timer.Left

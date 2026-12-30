@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -159,4 +160,33 @@ func TestLinkSteady(t *testing.T) {
 	if r := s.far.timer.remaining(now); r != 2*time.Minute {
 		t.Error(r)
 	}
+}
+
+// Pausing and resuming must show the other PC's time at once, not one from before.
+func TestLinkPause(t *testing.T) {
+	now := ten
+	s := logStore(t, &now)
+	s.link = "x"
+	hears := func(paused bool, left time.Duration, want string) {
+		t.Helper()
+		var st farState
+		b, _ := json.Marshal(map[string]any{"timer": map[string]any{"cue": "a", "kind": "length", "paused": paused, "left": left.Milliseconds()}})
+		if err := json.Unmarshal(b, &st); err != nil {
+			t.Fatal(err)
+		}
+		s.mirror("x", &st)
+		if f, _ := s.frame(""); f.Text != want {
+			t.Errorf("shows %s, want %s", f.Text, want)
+		}
+	}
+	hears(false, 10*time.Minute, "10:00")
+	now = now.Add(2 * time.Second)
+	hears(false, 598*time.Second+20*time.Millisecond, "09:58")
+	now = now.Add(30 * time.Second)
+	hears(true, 568*time.Second, "09:28")
+	now = now.Add(time.Minute)
+	hears(true, 568*time.Second, "09:28")
+	hears(false, 568*time.Second, "09:28")
+	now = now.Add(8 * time.Second)
+	hears(false, 560*time.Second, "09:20")
 }

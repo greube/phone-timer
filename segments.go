@@ -95,13 +95,15 @@ const (
 
 // run is one stretch of a timer being on screen.
 type run struct {
-	first Tap
-	from  time.Time // when it came on screen
-	end   time.Time
-	open  bool // still on screen
+	first   Tap
+	from    time.Time // when it came on screen
+	end     time.Time
+	open    bool // still on screen
+	touched bool // its stage countdown was paused or changed
 	tally
 	set   int
-	line  int // its line in the list
+	extra time.Duration // time of sections skipped just before, which the report gives to this one
+	line  int           // its line in the list
 	notes []string
 }
 
@@ -134,6 +136,9 @@ func (r *run) carryOn(next run) {
 	}
 	r.end, r.open = next.end, next.open
 }
+
+// meant says whether somebody used its buttons, so it wasn't just skipped past.
+func (r run) meant() bool { return r.touched || r.again || r.away > 0 || !r.held.IsZero() }
 
 func (r run) short() bool {
 	limit := misTap
@@ -298,6 +303,7 @@ func readTaps(taps []Tap) (runs []run, lines []Line, sheet *Sheet) {
 		case "pause", "resume":
 			if r != nil {
 				say(t.At, "change", "%s: stage countdown %sd", called(r.first.Label), t.Do)
+				r.touched = true
 				if t.Do == "pause" {
 					r.notes = append(r.notes, "Stage countdown paused at "+hm(t.At))
 				}
@@ -328,6 +334,7 @@ func readTaps(taps []Tap) (runs []run, lines []Line, sheet *Sheet) {
 				say(t.At, "change", "%s: %s", called(r.first.Label), what)
 			}
 			r.set += noted
+			r.touched = true
 			r.notes = append(r.notes, what+" at "+hm(t.At))
 		case "edit":
 			text := called(t.Label) + " renamed"
@@ -377,7 +384,7 @@ func dropMisTaps(runs []run, lines []Line) (out []run) {
 			continue
 		}
 		from := i
-		for i+1 < len(runs) && runs[i+1].short() && runs[i+1].from.Equal(runs[i].end) {
+		for !runs[i].meant() && i+1 < len(runs) && runs[i+1].short() && !runs[i+1].meant() && runs[i+1].from.Equal(runs[i].end) {
 			i++
 		}
 		n := len(out)
@@ -392,11 +399,17 @@ func dropMisTaps(runs []run, lines []Line) (out []run) {
 			lines[next.line].Text = called(next.first.Label) + " back on"
 			out[n-1].carryOn(*next)
 			out[n-1].notes = append(out[n-1].notes, next.notes...)
+		} else if runs[i].meant() {
+			out = append(out, runs[i])
+			continue
 		} else if next != nil {
 			why = " (skipped past, not counted)"
+			next.extra = next.from.Sub(runs[from].from)
 			next.from = runs[from].from
 			if !next.again {
 				next.start = next.from
+			} else {
+				next.extra = 0
 			}
 		}
 		for _, r := range runs[from : i+1] {
@@ -462,7 +475,7 @@ func workOut(taps []Tap, now time.Time, running bool) ServiceLog {
 				g.Took, g.Start, parts[r.first.Cue] = 0, r.start, 0
 			}
 			parts[r.first.Cue]++
-			g.prior, g.part, g.Paused = g.Took, r.took(end), paused
+			g.prior, g.part, g.Paused = g.Took, r.took(end)-r.extra, paused
 			g.Took += took
 			g.Over += took
 			g.Running, g.Unknown = running, r.open && !running
@@ -477,7 +490,7 @@ func workOut(taps []Tap, now time.Time, running bool) ServiceLog {
 			continue
 		}
 		g := Segment{Label: called(r.first.Label), Songs: r.first.Songs, Start: r.start, Planned: r.first.Planned, Took: took, Over: took - r.first.Planned,
-			Notes: r.notes, Running: running, Paused: paused, Unknown: r.open && !running, cue: r.first.Cue, part: r.took(end)}
+			Notes: r.notes, Running: running, Paused: paused, Unknown: r.open && !running, cue: r.first.Cue, part: r.took(end) - r.extra}
 		g.noteAgain(r)
 		if !r.first.Finish.IsZero() && r.first.Planned == 0 {
 			g.Until = hm(r.first.Finish)
