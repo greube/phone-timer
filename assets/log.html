@@ -73,7 +73,7 @@ function segment(g){
   if(g.gap)return el('li',{className:'gap'},el('span',{textContent:g.label}),el('span',{textContent:span(g.took)}));
   const facts=[clock(g.start),g.until?'planned until '+g.until:'planned '+span(g.planned)];
   if(!g.unknown)facts.push((g.running?'so far ':'took ')+span(g.took));
-  const li=el('li',{className:'seg '+g.result},el('b',{textContent:g.label}),el('span',{className:'tag',textContent:g.says}),el('p',{textContent:facts.join(' · ')}));
+  const li=el('li',{className:'seg '+g.result},el('b',{textContent:g.label}),el('span',{className:'tag',textContent:g.says}),...g.songs?[el('p',{textContent:g.songs})]:[],el('p',{textContent:facts.join(' · ')}));
   if(g.notes)li.append(el('ul',{},...g.notes.map(n=>el('li',{textContent:n}))));
   return li;
 }
@@ -134,7 +134,7 @@ async function refresh(jump){
       $('pdf').href='/api/report.pdf?id='+id; $('pdf').hidden=false;
     }
     say('');
-  }catch(e){if(n!==turn)return;say(e instanceof TypeError?"Can't reach the backstage PC.":e.message)}
+  }catch(e){if(n!==turn)return;say(e instanceof TypeError?"Can't reach the EastTimers PC.":e.message)}
   timer=setTimeout(refresh,5000);
 }
 $('pick').onchange=()=>refresh();
@@ -143,7 +143,7 @@ $('go').onclick=async()=>{
   if(stop&&!confirm('Stop recording this service?'))return;
   $('go').disabled=true;
   try{await get('/api/report-'+(stop?'stop':'start'),{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});await refresh(true)}
-  catch(e){say("That didn't work. "+(e instanceof TypeError?"Can't reach the backstage PC.":e.message))}
+  catch(e){say("That didn't work. "+(e instanceof TypeError?"Can't reach the EastTimers PC.":e.message))}
   $('go').disabled=false;
 };
 refresh();

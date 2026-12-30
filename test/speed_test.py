@@ -1,12 +1,13 @@
 """How quickly the bar and other phones react, measured on the screen itself under wine.
-Usage: test/speed_test.sh BackstageTimer.exe   (needs what wine_test.sh needs, and pip install python-xlib)"""
-import json, random, time, urllib.request
+Usage: test/speed_test.sh BackstageTimer.exe   (needs what wine_test.sh needs, and pip install python-xlib)
+With BASE set to another PC's phone link, the taps go there instead, to time the bar through a link."""
+import json, os, random, time, urllib.request
 from Xlib import X, display
 
 root = display.Display().screen().root
 def pixels(): return root.get_image(0, 60, 1150, 200, X.ZPixmap, 0xffffffff).data
 def call(do, body=None):
-    r = urllib.request.Request('http://localhost/api/' + do, None if body is None else json.dumps(body).encode(), {'Content-Type': 'application/json'})
+    r = urllib.request.Request(os.environ.get('BASE', 'http://localhost') + '/api/' + do, None if body is None else json.dumps(body).encode(), {'Content-Type': 'application/json'})
     return json.load(urllib.request.urlopen(r))
 def show(name, ms):
     ms.sort(); print(f'{name:34} typical {ms[len(ms)//2]:6.0f} ms   worst {ms[-1]:6.0f} ms   ({len(ms)} samples)')

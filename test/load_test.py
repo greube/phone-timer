@@ -39,18 +39,18 @@ try:
             print(pg.evaluate('sheet'))
             sys.exit()
 
-        want = [['Background Music', '10 min'], ['Song set 1', '16 min'], ['Tithes & Offering', '3 min'],
+        want = [['Background Music', 'Until 10:00 am'], ['Song set 1', 'First Song · Second Song · Third Song', '16 min'], ['Tithes & Offering', '3 min'],
                 ['News', '1:25 min'], ['Pray', 'No length'], ['Preaching', '30 min'], ['Pre-Lunch', '65 min'],
-                ['Solo', '7 min'], ['Song set 2', '12:30 min']]
+                ['Solo', '7 min'], ['Offering', '1 min'], ['Song set 2', 'Fourth Song · Fifth Song', '16:30 min']]
         pg.click('#add'); pg.screenshot(path=f'{OUT}/l1.png'); pg.fill('#name', 'Mine'); pg.click('#save')
         expect(pg.locator('.play')).to_have_count(1)
         pick(sheet); pg.screenshot(path=f'{OUT}/l2.png')
         assert rows('#found li') == want, rows('#found li')
         assert pg.evaluate('sheet') == {'date': '2026-12-27', 'at': '10:00:00', 'name': 'Sunday AM (Clayton)'}, pg.evaluate('sheet')
-        assert [i['at'] for i in pg.evaluate('run')][-1] == '12:02:25'
+        assert [i['at'] for i in pg.evaluate('run')][-1] == '12:03:25'
         pg.click('#loadNo'); expect(pg.locator('.play')).to_have_count(1)
         pick(sheet); pg.click('#loadGo'); expect(pg.locator('#loader')).to_be_hidden()
-        expect(pg.locator('.play')).to_have_count(10); pg.screenshot(path=f'{OUT}/l3.png')
+        expect(pg.locator('.play')).to_have_count(11); pg.screenshot(path=f'{OUT}/l3.png')
         assert rows('.play') == [['Mine', '10 min']] + want, rows('.play')
 
         # Lengths with seconds survive a save, and step by a minute.
@@ -68,12 +68,12 @@ try:
         expect(pg.locator('#editor')).to_be_hidden()
 
         # Loading again adds the plan's version beside the edited one, and leaves the countdown alone.
-        pick(sheet); pg.click('#loadGo'); expect(pg.locator('#list li')).to_have_count(11)
+        pick(sheet); pg.click('#loadGo'); expect(pg.locator('#list li')).to_have_count(12)
         assert pg.inner_text('#label') == 'News'
         assert sorted(r[1] for r in rows('.play') if r[0] == 'Pray') == ['1 min', 'No length']
 
         pick(os.path.join(HERE, 'phone_test.py')); assert pg.inner_text('#loadTitle') == "Couldn't read that file"
-        pg.screenshot(path=f'{OUT}/l5.png'); pg.click('#loadNo'); expect(pg.locator('#list li')).to_have_count(11)
+        pg.screenshot(path=f'{OUT}/l5.png'); pg.click('#loadNo'); expect(pg.locator('#list li')).to_have_count(12)
         assert not errors, errors
         print('ok')
 finally:

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -16,6 +18,9 @@ var phoneHTML []byte
 
 //go:embed assets/log.html
 var logHTML []byte
+
+//go:embed assets/elvanto.html
+var elvantoHTML []byte
 
 //go:embed assets/runsheet.js
 var runsheetJS []byte
@@ -54,6 +59,30 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 			w.Write(b)
 		})
 	}
+	mux.HandleFunc("GET /elvanto", func(w http.ResponseWriter, r *http.Request) {
+		if !onThisPC(r) {
+			http.Error(w, "This page only opens on the PC that runs EastTimers.", http.StatusForbidden)
+			return
+		}
+		s.mu.Lock()
+		set, _ := json.Marshal(s.elvanto)
+		s.mu.Unlock()
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write(bytes.Replace(elvantoHTML, []byte("/*SET*/null"), set, 1)) // Marshal escapes < and >
+	})
+	mux.HandleFunc("GET /elvanto/details", func(w http.ResponseWriter, r *http.Request) {
+		if !onThisPC(r) {
+			http.Error(w, "This page only opens on the PC that runs EastTimers.", http.StatusForbidden)
+			return
+		}
+		s.mu.Lock()
+		all := strings.Join(s.elvantoLog, "\n")
+		s.mu.Unlock()
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		fmt.Fprintln(w, all)
+	})
 	// The list of services, or one of them worked out.
 	mux.HandleFunc("GET /api/log", func(w http.ResponseWriter, r *http.Request) {
 		s.flush()
@@ -102,18 +131,30 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		fmt.Fprint(w, s.timing.String())
 	})
-	state := func(w http.ResponseWriter) {
+	state := func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		now := s.now()
+		view := s.suggested(now) // the service to show, unless the phone has picked one
+		if q := r.URL.Query(); q.Has("service") && (q.Get("service") == "" || s.serviceByID(q.Get("service")) != nil) {
+			view = q.Get("service")
+		}
 		_, off := now.Zone()
-		undo := int64(0) // milliseconds left to undo
+		list, elsewhere := screens(), s.displayed(now)
+		if elsewhere != "" {
+			list = s.display.Screens
+		}
+		undo, did := int64(0), "" // milliseconds left to undo
 		if s.undo != nil {
+			did = s.undo.did
 			undo = max(0, s.undoUntil.Sub(now).Milliseconds())
 		}
-		out := map[string]any{"ver": s.ver, "now": now.UnixMilli(), "tz": off, "settings": s.set, "screens": screens(),
-			"cues":      append([]Cue{}, s.cues...),
+		out := map[string]any{"ver": s.ver, "now": now.UnixMilli(), "tz": off, "settings": s.set, "screens": list,
+			"pc": s.pc, "display": elsewhere,
+			"cues": append([]Cue{}, s.mine(view)...),
+			"view": view, "services": append([]Service{}, s.services...), "changed": s.serviceByID(view) != nil && s.serviceByID(view).Next != nil,
+			"elvanto":   s.elvantoNow,
 			"recording": s.recording() != "",
-			"undo":      undo}
+			"undo":      undo, "did": did}
 		section, done := s.sectionNow(now)
 		out["section"], out["done"] = section, done
 		if t := s.timer; t != nil {
@@ -126,6 +167,9 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 		json.NewEncoder(w).Encode(out)
 	}
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
+		if d := r.URL.Query().Get("display"); d != "" {
+			s.heard(screensFrom(d))
+		}
 		// A phone that says what it has seen is answered at the next change, so it shows at once.
 		s.mu.Lock()
 		same, ch := r.URL.Query().Get("after") == strconv.Itoa(s.ver), s.changed
@@ -138,7 +182,7 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 				return
 			}
 		}
-		state(w)
+		state(w, r)
 	})
 	mux.HandleFunc("POST /api/{do}", func(w http.ResponseWriter, r *http.Request) {
 		// Requiring JSON stops other websites from pressing the buttons.
@@ -154,6 +198,7 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 			Height float64
 			Items  []PlanItem
 			Sheet  *Sheet
+			ElvantoSet
 		}
 		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&b) != nil {
 			http.Error(w, "Bad request", 400)
@@ -177,10 +222,22 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 			s.pause(true)
 		case "resume":
 			s.pause(false)
+		case "hold", "go", "again", "drop":
+			s.change(r.PathValue("do"), b.ID)
 		case "clear":
 			s.hide(true)
 		case "show":
 			s.hide(false)
+		case "take-plan":
+			err = s.takeNext(b.ID)
+		case "elvanto":
+			if !onThisPC(r) {
+				http.Error(w, "Set up Elvanto on the PC itself: right-click the tray icon and choose Elvanto.", http.StatusForbidden)
+				return
+			}
+			err = s.setElvanto(b.ElvantoSet)
+		case "display-gone":
+			s.displayGone()
 		case "end":
 			s.finish()
 		case "report-start":
@@ -199,9 +256,43 @@ func handler(s *Store, screens func() []ScreenInfo) http.Handler {
 			http.Error(w, err.Error(), 400)
 			return
 		}
-		state(w)
+		state(w, r)
 	})
-	return needLogin(mux)
+	mux.HandleFunc("GET /link", func(w http.ResponseWriter, r *http.Request) {
+		if !onThisPC(r) {
+			http.Error(w, "This page only opens on the PC itself.", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write(linkHTML)
+	})
+	link := func(w http.ResponseWriter, r *http.Request) {
+		if !onThisPC(r) || r.Method == "POST" && r.Header.Get("Content-Type") != "application/json" {
+			http.Error(w, "Link the PCs on the PC itself: right-click the tray icon.", http.StatusForbidden)
+			return
+		}
+		if r.Method == "POST" {
+			var b struct{ Address string }
+			err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&b)
+			if err == nil {
+				err = s.setLink(b.Address)
+			}
+			if err != nil {
+				http.Error(w, err.Error(), 400)
+				return
+			}
+		}
+		s.mu.Lock()
+		out := map[string]any{"link": s.link, "linked": s.linked}
+		s.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		json.NewEncoder(w).Encode(out)
+	}
+	mux.HandleFunc("GET /api/link", link)
+	mux.HandleFunc("POST /api/link", link)
+	return needLogin(whenLinked(s, mux))
 }
 
 // needLogin turns away anything that came through a Cloudflare Tunnel without a Cloudflare Access login,
@@ -216,6 +307,19 @@ func needLogin(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// onThisPC is whether a request comes from a browser on this PC. A tunnel also connects from here, so
+// anything that came through Cloudflare doesn't count, nor does a website that points its own name here.
+func onThisPC(r *http.Request) bool {
+	from, _, _ := net.SplitHostPort(r.RemoteAddr)
+	name := r.Host
+	if h, _, err := net.SplitHostPort(name); err == nil {
+		name = h
+	}
+	h := r.Header
+	return net.ParseIP(from).IsLoopback() && (name == "localhost" || name == "127.0.0.1") &&
+		h.Get("Cf-Ray") == "" && h.Get("Cf-Connecting-Ip") == "" && h.Get("Cdn-Loop") == "" && h.Get("X-Forwarded-For") == ""
 }
 
 // listen takes the first free port. After a restart it first waits for the old one to come free.

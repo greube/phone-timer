@@ -46,6 +46,16 @@ try:
         pg.click('text="+1 min"'); pg.click('#clear'); text('#clock', 'Stage clear'); shot(3); pg.click('#show'); text('#note', 'Stage countdown, paused'); pg.click('#pause')
         assert abs(secs('#sec') - was - (time.time() - t0)) < 1.5, (was, secs('#sec'), time.time() - t0)
 
+        # The section clock's own menu. The stage carries on through a pause.
+        expect(pg.locator('#secMenu')).to_be_hidden(); pg.click('#secBtn'); expect(pg.locator('#secMenu button:visible')).to_have_count(3); shot(8)
+        pg.click('#hold'); expect(pg.locator('#secHint')).to_contain_text('Paused'); text('#toastText', 'Section time paused'); expect(pg.locator('#secMenu button:visible')).to_have_count(1)
+        w = secs('#sec'); c = pg.inner_text('#clock'); time.sleep(1.3); assert secs('#sec') == w and pg.inner_text('#clock') != c; shot(9)
+        pg.click('#undo'); expect(pg.locator('#secHint')).to_contain_text('Section time'); assert abs(secs('#sec') - was - (time.time() - t0)) < 1.5, 'undo lost time'
+        pg.click('#secBtn'); pg.click('#hold'); expect(pg.locator('#secHint')).to_contain_text('Paused'); w = secs('#sec'); time.sleep(1); pg.click('#hold'); expect(pg.locator('#secHint')).to_contain_text('Section time'); assert secs('#sec') - w < 2
+        pg.click('#secBtn'); pg.click('#again'); expect(pg.locator('#toastText')).to_contain_text('back to 0:00'); assert secs('#sec') < 2; pg.click('#undo'); expect(pg.locator('#toast')).to_be_hidden(); assert secs('#sec') >= w
+        n = pg.locator('.done').count(); pg.click('#secBtn'); pg.click('#drop'); expect(pg.locator('#live')).to_be_hidden(); text('#toastText', 'Section cleared'); expect(pg.locator('#next')).to_contain_text('Next: Preaching'); expect(pg.locator('#end')).to_be_visible(); assert pg.locator('.done').count() == n; shot(10)
+        pg.click('#undo'); text('#label', 'Preaching'); assert secs('#sec') >= w
+
         # On to one with no length, and back with Undo as if it never happened.
         was = secs('#sec'); t0 = time.time()
         pg.click('#next'); text('#label', 'Pray'); text('#note', 'This section has no countdown'); expect(row('Preaching')).to_contain_text('under'); shot(4)
@@ -54,14 +64,16 @@ try:
 
         # A second phone shows the same, and deleting the timer going on now leaves it running.
         two = b.new_page(viewport={'width': 320, 'height': 568}); two.goto(url); expect(two.locator('#label')).to_have_text('Pray')
-        pg.click('#next'); expect(two.locator('#label')).to_contain_text('Altar Call'); time.sleep(.6); two.screenshot(path=f'{OUT}/s5.png'); assert two.eval_on_selector_all('#live button', 'x=>x.every(b=>b.scrollWidth<=b.clientWidth)')
+        pg.click('#next'); expect(two.locator('#label')).to_contain_text('Altar Call'); time.sleep(.6); two.screenshot(path=f'{OUT}/s5.png'); two.click('#secBtn'); assert two.eval_on_selector_all('#live button', 'x=>x.every(b=>b.scrollWidth<=b.clientWidth)')
         assert two.evaluate('document.documentElement.scrollWidth') <= 320
         pg.click('#penNow'); pg.click('#del'); expect(pg.locator('#editor')).to_be_hidden(); expect(pg.locator('#label')).to_contain_text('Altar Call'); expect(pg.locator('#penNow')).to_be_hidden()
         pg.click('#undo'); expect(pg.locator('#penNow')).to_be_visible()
 
+        bg = lambda: pg.evaluate("getComputedStyle(document.getElementById('bar')).backgroundColor")
+        expect(pg.locator('#bar')).to_have_class('soon'); assert bg() == 'rgb(0, 80, 180)'; shot(11); pg.click('text="+1 min"'); expect(pg.locator('#bar')).to_have_class(''); assert bg() == 'rgb(0, 110, 50)'; pg.click('text="−1 min"')
         pg.click('#next'); text('#label', 'Close Service'); text('#next', 'End service'); expect(pg.locator('#end')).to_be_hidden(); shot(6)
-        pg.click('#next'); expect(pg.locator('#live')).to_be_hidden(); expect(pg.locator('#foot')).to_be_hidden(); expect(pg.locator('.done')).to_have_count(5); shot(7)  # the last three were only up for a moment
-        pg.click('#report'); expect(pg.locator('.seg')).to_have_count(5); expect(pg.locator('#recText')).to_have_text('Not recording')
+        pg.click('#next'); expect(pg.locator('#live')).to_be_hidden(); expect(pg.locator('#foot')).to_be_hidden(); expect(pg.locator('.done')).to_have_count(6); shot(7)  # Pray and Close were only up for a moment
+        pg.click('#report'); expect(pg.locator('.seg')).to_have_count(6); expect(pg.locator('#recText')).to_have_text('Not recording')
         assert not errors, errors
         print('ok')
 finally:

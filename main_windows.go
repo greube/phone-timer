@@ -32,6 +32,7 @@ var (
 	pTranslate       = user32.NewProc("TranslateMessage")
 	pDispatch        = user32.NewProc("DispatchMessageW")
 	pPostQuit        = user32.NewProc("PostQuitMessage")
+	pDestroyWindow   = user32.NewProc("DestroyWindow")
 	pPostMessage     = user32.NewProc("PostMessageW")
 	pFindWindow      = user32.NewProc("FindWindowW")
 	pSetWindowPos    = user32.NewProc("SetWindowPos")
@@ -335,8 +336,16 @@ func keepPace() {
 
 // findAddress can take a while on some networks, so it stays off the bar's threads.
 func (a *app) findAddress() {
-	s := addresses(a.port)[0]
+	s := a.urls()[0]
 	a.addr.Store(&s)
+}
+
+// urls is where phones go: this PC, or the one it's linked to.
+func (a *app) urls() []string {
+	if to := a.store.linkedTo(); to != "" {
+		return []string{"http://" + to}
+	}
+	return addresses(a.port)
 }
 
 func (a *app) tray(op uintptr) {
@@ -377,7 +386,7 @@ func setStartsWithWindows(on bool) {
 func (a *app) menu() {
 	m, _, _ := pCreateMenu.Call()
 	add := func(flags, id uintptr, s string) { pAppendMenu.Call(m, flags, id, up(w16(s))) }
-	urls := addresses(a.port)
+	urls := a.urls()
 	for i, u := range urls {
 		add(0, uintptr(100+i), "Open "+u)
 	}
@@ -388,6 +397,10 @@ func (a *app) menu() {
 		check = 8
 	}
 	add(check, 2, "Start with Windows")
+	if a.store.linkedTo() == "" {
+		add(0, 6, "Elvanto")
+	}
+	add(0, 7, "Link to another PC")
 	add(0x800, 0, "")
 	add(0, 4, "Update")
 	add(0, 5, "Restart")
@@ -408,10 +421,15 @@ func (a *app) menu() {
 		go a.update()
 	case id == 5:
 		go a.restart()
+	case id == 6, id == 7:
+		page := map[uintptr]string{6: "elvanto", 7: "link"}[id]
+		pShellExecute.Call(0, up(w16("open")), up(w16(fmt.Sprintf("http://localhost:%d/%s", a.port, page))), 0, 0, 1)
 	case id >= 100 && int(id-100) < len(urls):
 		pShellExecute.Call(0, up(w16("open")), up(w16(urls[id-100])), 0, 0, 1)
 	}
 }
+
+func elevated() bool { return windows.GetCurrentProcessToken().IsElevated() }
 
 func (a *app) quit() {
 	a.tray(2)
@@ -516,23 +534,32 @@ func main() {
 		oldPort, _ = strconv.Atoi(os.Args[i+1])
 	}
 
-	// Only one copy at a time; opening it again just shows the phone link.
-	// With -update it asks the running copy to update. With -restart it waits for the old copy to close.
+	// Only one copy at a time; opening it again just shows the phone link, and -update asks the running
+	// copy to update. One that is closing can take 5 seconds, and loses its window first: wait for it.
 	m1, err := windows.CreateMutex(nil, false, w16("BackstageTimerSingle"))
-	for i := 0; err == windows.ERROR_ALREADY_EXISTS && slices.Contains(os.Args[1:], "-restart") && i < 100; i++ {
+	for i, seen := 0, 0; err == windows.ERROR_ALREADY_EXISTS; i++ {
+		h, _, _ := pFindWindow.Call(up(w16(className)), 0)
+		if h != 0 && !slices.Contains(os.Args[1:], "-restart") {
+			if slices.Contains(os.Args[1:], "-update") {
+				pPostMessage.Call(h, wmUpdate, 0, 0)
+				return
+			}
+			if seen++; seen == 1 {
+				pPostMessage.Call(h, wmAddress, 0, 0)
+			}
+			if seen == 10 { // a second later it's still there, so it isn't just about to close
+				return
+			}
+		}
+		if i == 150 {
+			if h != 0 {
+				return
+			}
+			fatal("Another copy is still closing. Wait a moment, then open EastTimers again.")
+		}
 		windows.CloseHandle(m1)
 		time.Sleep(100 * time.Millisecond)
 		m1, err = windows.CreateMutex(nil, false, w16("BackstageTimerSingle"))
-	}
-	if err == windows.ERROR_ALREADY_EXISTS {
-		message := uintptr(wmAddress)
-		if slices.Contains(os.Args[1:], "-update") {
-			message = wmUpdate
-		}
-		if h, _, _ := pFindWindow.Call(up(w16(className)), 0); h != 0 {
-			pPostMessage.Call(h, message, 0, 0)
-		}
-		return
 	}
 
 	dir, err := os.UserConfigDir()
@@ -574,6 +601,8 @@ func main() {
 	}
 	keepPace()
 	go a.run()
+	closeElvanto := watchElvanto(a.store)
+	go followLink(a.store, a.screens)
 	go func() {
 		for range time.Tick(10 * time.Second) {
 			a.findAddress()
@@ -584,6 +613,8 @@ func main() {
 	for {
 		r, _, _ := pGetMessage.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
 		if int32(r) <= 0 {
+			pDestroyWindow.Call(a.hwnd) // so a copy opened now knows this one is closing
+			closeElvanto()
 			a.store.flush()
 			return
 		}

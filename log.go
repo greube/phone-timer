@@ -21,6 +21,7 @@ const (
 type Current struct {
 	ID      string    // its file name, without the ending
 	Last    time.Time // the last tap
+	Service string    // the Elvanto service it is, if it is one
 	Key     string    // date and start time of its run sheet
 	Sheet   *Sheet    // the last run sheet loaded, maybe for the next service
 	Stopped bool      // somebody tapped Stop, so nothing is logged until Start or the next service
@@ -52,7 +53,7 @@ func tidySheet(s *Sheet) *Sheet {
 	t.Name = tidy(t.Name)
 	t.Items = slices.Clone(t.Items)
 	for i := range t.Items {
-		t.Items[i].Label = tidy(t.Items[i].Label)
+		t.Items[i].Label, t.Items[i].Songs = tidy(t.Items[i].Label), tidySongs(t.Items[i].Songs)
 	}
 	return &t
 }
@@ -81,7 +82,7 @@ func (s *Store) openLog(now time.Time, hand bool) {
 		id = id.Add(time.Second)
 	}
 	c.ID, c.Key, c.Last, c.Split, c.Stopped, c.Ended = id.Format(idForm), "", now, false, false, false
-	s.service = nil
+	s.tapped = nil
 	if c.Sheet != nil && c.Sheet.Date == now.Format(time.DateOnly) {
 		open.Sheet, c.Key = c.Sheet, c.Sheet.key()
 	}
@@ -99,7 +100,7 @@ func (s *Store) startReport() {
 	now := s.now()
 	s.openLog(now, true)
 	if sec := s.section; sec != nil {
-		tap := Tap{At: now, Do: "start", Cue: sec.Cue, Label: sec.Label, Set: sec.Planned, Planned: sec.Planned, Hand: true}
+		tap := Tap{At: now, Do: "start", Cue: sec.Cue, Label: sec.Label, Songs: sec.Songs, Set: sec.Planned, Planned: sec.Planned, Hand: true}
 		if i := s.find(sec.Cue); i >= 0 {
 			tap.Set = s.cues[i].Seconds
 		}
@@ -107,6 +108,12 @@ func (s *Store) startReport() {
 			tap.Finish = t.End
 		}
 		s.write(tap)
+		if !sec.Held.IsZero() {
+			s.write(Tap{At: now, Do: "hold"})
+		}
+	}
+	if s.undo != nil && s.undo.did != "start" && s.undo.did != "end" {
+		s.undo = nil // the new report knows nothing of it
 	}
 	s.save()
 }
@@ -134,6 +141,7 @@ func (s *Store) note(t Tap) {
 		if c.ID != "" && !c.Stopped && !c.Ended && s.section != nil {
 			s.write(Tap{At: now, Do: "end"})
 		}
+		s.past = s.tapped
 		s.openLog(now, false)
 	} else if c.ID == "" || over || c.Stopped || c.Ended {
 		return
@@ -143,7 +151,7 @@ func (s *Store) note(t Tap) {
 }
 
 func (s *Store) write(t Tap) {
-	s.service = append(s.service, t)
+	s.tapped = append(s.tapped, t)
 	if s.path == "" {
 		return
 	}
@@ -153,6 +161,9 @@ func (s *Store) write(t Tap) {
 
 // noteSheet remembers a loaded run sheet. One for a different service waits for the next start.
 func (s *Store) noteSheet(sheet *Sheet) {
+	if v := s.serviceByID(s.cur.Service); v == nil || sheet.key() != v.sheet().key() {
+		s.cur.Service = ""
+	}
 	s.cur.Sheet = sheet
 	k := sheet.key()
 	if k != "" && s.cur.Key != "" && k != s.cur.Key {
@@ -233,6 +244,15 @@ func (s *Store) serviceLog(id string) (ServiceLog, bool) {
 	return l, true
 }
 
+// dropLog removes a report that was only opened by a tap somebody took back.
+func (s *Store) dropLog(id string) {
+	s.fileMu.Lock()
+	defer s.fileMu.Unlock()
+	if logID.MatchString(id) {
+		os.Remove(filepath.Join(s.logDir(), id+".jsonl"))
+	}
+}
+
 func (s *Store) dropOldLogs(now time.Time) {
 	s.fileMu.Lock()
 	defer s.fileMu.Unlock()
@@ -250,19 +270,19 @@ func (s *Store) sectionNow(now time.Time) (section map[string]any, done map[stri
 	done = map[string]map[string]string{}
 	var l ServiceLog
 	if !s.cur.Split && !s.finished(now) { // otherwise the log is about a service before this list
-		l = workOut(s.service, now, on && s.section != nil)
+		l = workOut(s.tapped, now, on && s.section != nil)
 		l.sumUp(on)
 	}
 	sec := s.section
 	if sec != nil {
-		section = map[string]any{"cue": sec.Cue, "label": sec.Label, "ms": now.Sub(sec.Start).Milliseconds(), "planned": sec.Planned, "recording": on}
+		section = map[string]any{"cue": sec.Cue, "service": sec.Service, "label": sec.Label, "songs": sec.Songs, "ms": sec.took(now).Milliseconds(), "planned": sec.Planned, "paused": !sec.Held.IsZero(), "recording": on}
 	}
 	for _, g := range l.Segments {
 		switch {
 		case g.Gap:
 		case sec != nil && g.cue == sec.Cue:
 			if g.Running {
-				section["ms"], section["planned"] = int64(g.prior)*1000+now.Sub(g.since).Milliseconds(), g.Planned
+				section["ms"], section["planned"] = int64(g.prior)*1000+g.part.Milliseconds(), g.Planned
 			}
 		default:
 			done[g.cue] = map[string]string{"result": g.Result, "says": g.Says}

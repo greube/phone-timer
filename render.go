@@ -28,7 +28,7 @@ var (
 	faces      = map[faceKey]font.Face{}
 	faceMu     sync.Mutex
 	bg         = map[string]color.RGBA{
-		"run": {0, 110, 50, 255}, "over": {204, 0, 0, 255}, "paused": {70, 70, 70, 255},
+		"run": {0, 110, 50, 255}, "soon": {0, 80, 180, 255}, "over": {204, 0, 0, 255}, "paused": {70, 70, 70, 255},
 		"address": {17, 17, 17, 255}, "identify": {0, 80, 160, 255},
 	}
 )

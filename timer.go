@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -26,16 +27,22 @@ type Timer struct {
 // Section is the part of the service going on now. Its time runs from when it started until another one
 // starts or the service ends, whatever happens to the countdown on stage.
 type Section struct {
-	Cue     string    `json:"cue"`
-	Label   string    `json:"label"`
-	Start   time.Time `json:"start"`
-	Planned int       `json:"planned"` // seconds, 0 if it has no length
+	Cue     string        `json:"cue"`
+	Service string        `json:"service,omitempty"`
+	Label   string        `json:"label"`
+	Songs   string        `json:"songs,omitempty"` // for a song set
+	Start   time.Time     `json:"start"`
+	Planned int           `json:"planned"`        // seconds, 0 if it has no length
+	Held    time.Time     `json:"held,omitzero"`  // paused since then
+	Away    time.Duration `json:"away,omitempty"` // paused before that
 }
 
 // before is what Undo goes back to.
 type before struct {
+	did     string // start, end, hold, go, again or drop
 	timer   *Timer
 	section *Section
+	cur     Current // the report then
 }
 
 func (t Timer) remaining(now time.Time) time.Duration {
@@ -48,6 +55,7 @@ func (t Timer) remaining(now time.Time) time.Duration {
 // Cue is one saved timer in the service list.
 type Cue struct {
 	ID      string   `json:"id"`
+	Service string   `json:"service,omitempty"` // the Elvanto service it belongs to
 	Label   string   `json:"label"`
 	Kind    string   `json:"kind"`
 	Seconds int      `json:"seconds"`           // 0 only for a loaded item that has no length
@@ -59,6 +67,9 @@ type Cue struct {
 
 // planned is what the service run said, or the timer's own length if it isn't from one.
 func (c Cue) planned() int {
+	if c.Kind == "time" && c.From.Until != "" { // it has a time to be done by, not a length
+		return 0
+	}
 	if c.From.Seconds > 0 {
 		return c.From.Seconds
 	}
@@ -76,7 +87,9 @@ func (c *Cue) convert() {
 type PlanItem struct {
 	Label   string `json:"label"`
 	Seconds int    `json:"seconds"`
-	At      string `json:"at,omitempty"` // planned start, 10:00:00
+	At      string `json:"at,omitempty"`    // planned start, 10:00:00
+	Until   string `json:"until,omitempty"` // for something before the service: when it has to be done
+	Songs   string `json:"songs,omitempty"` // what a song set is made of, "One · Two · Three"
 }
 
 const (
@@ -86,7 +99,18 @@ const (
 
 var errFull = errors.New("That's the most timers the list can hold")
 
-func newID() string { return fmt.Sprintf("%x", time.Now().UnixNano()) }
+var ids atomic.Uint32 // the clock alone can give the same answer twice
+
+func newID() string { return fmt.Sprintf("%x.%x", time.Now().UnixNano(), ids.Add(1)) }
+
+// tidySongs is tidy for a list of songs, which needs more room.
+func tidySongs(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > 400 {
+		s = string(r[:400])
+	}
+	return s
+}
 
 func tidy(label string) string {
 	label = strings.Join(strings.Fields(label), " ")
@@ -107,6 +131,11 @@ type saved struct {
 	Section  *Section
 	Cues     []Cue
 	Settings Settings
+	Services []savedService
+	Elvanto  ElvantoSet
+	Read     time.Time // when Elvanto was last read
+	Link     string
+	Display  Display
 }
 
 type Store struct {
@@ -116,7 +145,19 @@ type Store struct {
 	undo          *before
 	undoUntil     time.Time
 	cues          []Cue
+	services      []Service // from Elvanto, in order of time
+	elvanto       ElvantoSet
+	elvantoNow    ElvantoNow
+	elvantoWake   chan struct{}
+	elvantoLog    []string // what happened, to work out what went wrong
 	set           Settings
+	pc            string // tells one running copy from another, so a PC can't be linked to itself
+	link          string // the PC whose timers this one shows, or "" for its own
+	linked        bool   // whether it can be reached
+	linkWake      chan struct{}
+	far           *farBar
+	display       Display // the PC that shows the bar for this one
+	displaySaved  time.Time
 	identifyUntil time.Time
 	addressUntil  time.Time
 	path          string
@@ -124,8 +165,9 @@ type Store struct {
 	changed       chan struct{} // closed at the next change
 	unsaved       []byte
 	taps          []logged // waiting to be written to the log
-	service       []Tap    // everything tapped in the service being logged
+	tapped        []Tap    // everything tapped in the service being logged
 	cur           Current
+	past          []Tap      // the report before this one, in case starting it is undone
 	fileMu        sync.Mutex // held while writing the file
 	now           func() time.Time
 	timing        timing
@@ -134,7 +176,7 @@ type Store struct {
 func wall() time.Time { return time.Now().Round(0) } // wall clock, so finish times follow the PC clock
 
 func newStore(path string) *Store {
-	s := &Store{path: path, now: wall, set: Settings{Height: 30}, changed: make(chan struct{})}
+	s := &Store{pc: newID(), path: path, now: wall, set: Settings{Height: 30}, changed: make(chan struct{}), elvantoWake: make(chan struct{}, 1), linkWake: make(chan struct{}, 1)}
 	if b, err := os.ReadFile(path); err == nil {
 		var v saved
 		if json.Unmarshal(b, &v) == nil {
@@ -143,6 +185,18 @@ func newStore(path string) *Store {
 			}
 			s.cues = v.Cues
 			s.cur = v.Log
+			s.link, s.display = v.Link, v.Display
+			s.elvanto, s.elvantoNow.Read = v.Elvanto, v.Read
+			if b, err := os.ReadFile(notesFile(path)); err == nil && len(b) > 0 {
+				s.elvantoLog = strings.Split(string(b), "\n")
+			}
+			if v.Elvanto.On {
+				s.elvantoNow.State = "reading"
+			}
+			for _, x := range v.Services {
+				x.Service.Items, x.Service.Next = x.Items, x.Next
+				s.services = append(s.services, x.Service)
+			}
 			for i := range s.cues {
 				s.cues[i].convert()
 			}
@@ -157,7 +211,7 @@ func newStore(path string) *Store {
 			if !s.going(s.now()) {
 				s.section = nil
 			}
-			s.service, _ = s.readLog(s.cur.ID)
+			s.tapped, _ = s.readLog(s.cur.ID)
 		}
 	}
 	return s
@@ -182,7 +236,11 @@ func (s *Store) save() {
 	if s.path == "" {
 		return
 	}
-	s.unsaved, _ = json.Marshal(saved{Log: s.cur, Timer: s.timer, Section: s.section, Cues: s.cues, Settings: s.set})
+	keep := make([]savedService, len(s.services))
+	for i, v := range s.services {
+		keep[i] = savedService{v, v.Items, v.Next}
+	}
+	s.unsaved, _ = json.Marshal(saved{Services: keep, Elvanto: s.elvanto, Read: s.elvantoNow.Read, Log: s.cur, Timer: s.timer, Section: s.section, Cues: s.cues, Settings: s.set, Link: s.link, Display: s.display})
 	go s.flush()
 }
 
@@ -207,12 +265,15 @@ func (s *Store) flush() {
 
 // finishAt picks which 10:00 is meant: one up to an hour ago (already running over), else the next one.
 func finishAt(hhmm string, now time.Time) (time.Time, error) {
-	c, err := time.Parse("15:04", hhmm)
+	c, err := time.Parse(time.TimeOnly, hhmm)
+	if err != nil {
+		c, err = time.Parse("15:04", hhmm)
+	}
 	if err != nil {
 		return time.Time{}, errors.New("Pick a finish time")
 	}
 	at := func(day int) time.Time {
-		return time.Date(now.Year(), now.Month(), now.Day()+day, c.Hour(), c.Minute(), 0, 0, now.Location())
+		return time.Date(now.Year(), now.Month(), now.Day()+day, c.Hour(), c.Minute(), c.Second(), 0, now.Location())
 	}
 	for d := -1; d <= 1; d++ {
 		if t := at(d); now.Sub(t) <= time.Hour {
@@ -250,7 +311,7 @@ func (s *Store) saveCue(c Cue, index int) error {
 	}
 	if i >= 0 {
 		old := s.cues[i]
-		c.Plan, c.From = old.Plan, old.From
+		c.Plan, c.From, c.Service = old.Plan, old.From, old.Service
 		if c != old {
 			c.Plan = false
 			e := Tap{Do: "edit", Cue: c.ID, Label: c.Label, Set: c.Seconds, Was: old.Seconds}
@@ -279,14 +340,20 @@ func (s *Store) saveCue(c Cue, index int) error {
 			s.timer, _ = newTimer(c, now)
 		}
 	} else {
-		if len(s.cues) >= maxCues {
+		if s.serviceByID(c.Service) == nil {
+			c.Service = ""
+		}
+		mine := s.mine(c.Service)
+		if len(mine) >= maxCues {
 			return errFull
 		}
 		if c.ID == "" || len(c.ID) > 40 {
 			c.ID = newID()
 		}
-		if index < 0 || index > len(s.cues) {
+		if index < 0 || index >= len(mine) {
 			index = len(s.cues)
+		} else {
+			index = s.find(mine[index].ID)
 		}
 		s.cues = slices.Insert(s.cues, index, c)
 	}
@@ -306,40 +373,13 @@ func (s *Store) loadPlan(items []PlanItem, sheet *Sheet) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var keep, old []Cue
-	at := -1
-	for _, c := range s.cues {
-		if !c.Plan {
-			keep = append(keep, c)
-			continue
-		}
-		if at < 0 {
-			at = len(keep)
-		}
-		old = append(old, c)
+	begins := ""
+	if sheet != nil {
+		begins = sheet.At
 	}
-	if at < 0 {
-		at = len(keep)
+	if err := s.place(items, "", begins); err != nil {
+		return err
 	}
-	if len(keep)+len(items) > maxCues {
-		return errFull
-	}
-	base := newID()
-	plan := make([]Cue, 0, len(items))
-	for i, it := range items {
-		c := Cue{ID: fmt.Sprintf("%s-%d", base, i), Label: tidy(it.Label), Kind: "length", Seconds: it.Seconds, Plan: true}
-		c.From = PlanItem{Label: c.Label, Seconds: it.Seconds, At: it.At}
-		if c.Label == "" || c.Seconds < 0 || c.Seconds > 36000 {
-			return errors.New("Couldn't load that service run")
-		}
-		// The same item keeps its ID, so the one on screen stays marked in the list.
-		if j := slices.IndexFunc(old, func(o Cue) bool { return o.Label == c.Label }); j >= 0 {
-			c.ID = old[j].ID
-			old = slices.Delete(old, j, j+1)
-		}
-		plan = append(plan, c)
-	}
-	s.cues = slices.Insert(keep, at, plan...)
 	s.noteSheet(sheet)
 	s.save()
 	return nil
@@ -358,10 +398,59 @@ func (s *Store) moveCue(id string, by int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	i := s.find(id)
-	if j := i + by; i >= 0 && j >= 0 && j < len(s.cues) {
-		s.cues[i], s.cues[j] = s.cues[j], s.cues[i]
+	if i < 0 {
+		return
+	}
+	mine := s.mine(s.cues[i].Service)
+	if j := slices.IndexFunc(mine, func(c Cue) bool { return c.ID == id }) + by; j >= 0 && j < len(mine) {
+		k := s.find(mine[j].ID)
+		s.cues[i], s.cues[k] = s.cues[k], s.cues[i]
 		s.save()
 	}
+}
+
+// took is how long the section has gone for, without the time it was paused.
+func (c *Section) took(now time.Time) time.Duration {
+	if !c.Held.IsZero() {
+		now = c.Held
+	}
+	return now.Sub(c.Start) - c.Away
+}
+
+// change does one of the things people can do to the section clock itself: hold it, let it go on, start it
+// again from zero, or drop the section. id is the section the phone was showing, in case it has moved on.
+func (s *Store) change(do, id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, now := s.section, s.now()
+	if c == nil || id != c.Cue {
+		return
+	}
+	was := *c
+	back := &before{do, s.timer, &was, s.cur}
+	switch do {
+	case "hold":
+		if !c.Held.IsZero() {
+			return
+		}
+		c.Held = now
+	case "go":
+		if c.Held.IsZero() {
+			return
+		}
+		c.Away += now.Sub(c.Held)
+		c.Held = time.Time{}
+	case "again":
+		if c.Held.IsZero() && c.took(now) < 2*time.Second {
+			return // two phones tapped it together
+		}
+		c.Start, c.Away, c.Held = now, 0, time.Time{}
+	case "drop":
+		s.timer, s.section = nil, nil
+	}
+	s.note(Tap{Do: do})
+	s.undo, s.undoUntil = back, now.Add(undoFor)
+	s.save()
 }
 
 func newTimer(c Cue, now time.Time) (*Timer, error) {
@@ -393,13 +482,15 @@ func (s *Store) start(id string) error {
 	if err != nil {
 		return err
 	}
-	tap := Tap{Do: "start", Cue: c.ID, Label: c.Label, Set: c.Seconds, Planned: c.planned()}
+	tap := Tap{Do: "start", Cue: c.ID, Label: c.Label, Songs: c.From.Songs, Set: c.Seconds, Planned: c.planned()}
 	if c.Kind == "time" {
 		tap.Finish = t.End
 	}
+	was := &before{"start", s.timer, s.section, s.cur}
+	s.follow(c.Service)
 	s.note(tap)
-	s.undo, s.undoUntil = &before{s.timer, s.section}, now.Add(undoFor) // a mis-tap can be taken back
-	s.timer, s.section = t, &Section{Cue: c.ID, Label: c.Label, Start: now, Planned: c.planned()}
+	s.undo, s.undoUntil = was, now.Add(undoFor) // a mis-tap can be taken back
+	s.timer, s.section = t, &Section{Cue: c.ID, Service: c.Service, Label: c.Label, Songs: c.From.Songs, Start: now, Planned: c.planned()}
 	s.addressUntil, s.identifyUntil = time.Time{}, time.Time{}
 	s.save()
 	return nil
@@ -461,12 +552,15 @@ func (s *Store) hide(on bool) {
 func (s *Store) finish() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.section == nil && s.timer == nil {
+	if s.section == nil && s.timer == nil && s.recording() == "" {
 		return
 	}
 	s.note(Tap{Do: "finish"})
+	if v := s.serviceByID(s.cur.Service); v != nil { // also when one of their own timers was the last
+		v.Done = true
+	}
 	s.cur.Ended = true
-	s.undo, s.undoUntil = &before{s.timer, s.section}, s.now().Add(undoFor)
+	s.undo, s.undoUntil = &before{"end", s.timer, s.section, s.cur}, s.now().Add(undoFor)
 	s.timer, s.section = nil, nil
 	s.save()
 }
@@ -481,8 +575,24 @@ func (s *Store) restore() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.undo != nil && s.now().Before(s.undoUntil.Add(time.Second)) { // a second more, for a tap already on its way
-		if s.section == nil { // the service had been ended
+		if u := s.undo; u.did == "hold" || u.did == "go" || u.did == "again" { // only the section clock changed
+			s.note(Tap{Do: "undo"})
+			s.section.Start, s.section.Away, s.section.Held, s.undo = u.section.Start, u.section.Away, u.section.Held, nil
+			s.save()
+			return
+		}
+		if s.undo.did == "end" {
 			s.cur.Ended = false
+			if v := s.serviceByID(s.cur.Service); v != nil {
+				v.Done = false
+			}
+		} else if was := s.undo.cur; was.ID != s.cur.ID { // the tap had opened a new report
+			id := s.cur.ID
+			s.cur, s.tapped = was, s.past
+			s.taps = slices.DeleteFunc(s.taps, func(l logged) bool { return l.id == id })
+			go s.dropLog(id)
+		} else {
+			s.cur.Service, s.cur.Sheet, s.cur.Split = was.Service, was.Sheet, was.Split
 		}
 		s.note(Tap{Do: "undo"})
 		s.timer, s.section, s.undo = s.undo.timer, s.undo.section, nil
@@ -538,15 +648,19 @@ func nextSecond(left time.Duration) time.Duration {
 func (s *Store) wait() time.Duration {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.timer == nil || s.timer.Paused || s.timer.Hidden {
+	now := s.now()
+	t, _ := s.onBar(now)
+	if t == nil || t.Paused || t.Hidden {
 		return time.Second
 	}
-	return nextSecond(s.timer.remaining(s.now()))
+	return nextSecond(t.remaining(now))
 }
+
+const soon = 5 * time.Minute // from here the countdown is blue
 
 // Frame is everything the bar needs to draw. A zero Mode means "show nothing".
 type Frame struct {
-	Mode  string // "", "run", "over", "paused", "address", "identify"
+	Mode  string // "", "run", "soon", "over", "paused", "address", "identify"
 	Text  string
 	Label string
 }
@@ -558,20 +672,23 @@ func (s *Store) frameIn(d time.Duration, address string) (Frame, Settings) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now().Add(d)
+	t, set := s.onBar(now)
 	switch {
-	case s.timer != nil && !s.timer.Hidden:
-		txt, over := clock(s.timer.remaining(now))
+	case t != nil && !t.Hidden:
+		txt, over := clock(t.remaining(now))
 		m := "run"
 		if over {
 			m = "over"
-		} else if s.timer.Paused {
+		} else if t.Paused {
 			m = "paused"
+		} else if t.remaining(now) <= soon {
+			m = "soon"
 		}
-		return Frame{m, txt, s.timer.Label}, s.set
-	case now.Before(s.identifyUntil):
-		return Frame{"identify", "", "The timer will sit here"}, s.set
+		return Frame{m, txt, t.Label}, set
+	case now.Before(s.identifyUntil) && s.displayed(now) == "":
+		return Frame{"identify", "", "The timer will sit here"}, set
 	case now.Before(s.addressUntil):
-		return Frame{"address", address, ""}, s.set
+		return Frame{"address", address, ""}, set
 	}
-	return Frame{}, s.set
+	return Frame{}, set
 }

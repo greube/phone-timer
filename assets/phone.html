@@ -12,7 +12,7 @@
 <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
 <title>EastTimers</title>
 <style>
-:root{color-scheme:dark;--panel:#1c1c1c;--raise:#2e2e2e;--dim:#a6a6a6;--go:#006e32;--over:#c00}
+:root{color-scheme:dark;--panel:#1c1c1c;--raise:#2e2e2e;--dim:#a6a6a6;--go:#006e32;--soon:#0050b4;--over:#c00}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
 html,body{margin:0;background:#000;color:#fff;font:18px/1.35 Arial,Helvetica,sans-serif}
@@ -28,17 +28,24 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 header{display:flex;align-items:center;gap:8px;margin-bottom:12px}
 h1{font-size:26px;margin:0;flex:1}
 #gear{background:none;color:var(--dim);width:52px}
+h1 button{display:flex;align-items:center;gap:8px;max-width:100%;padding:0;background:none;font-weight:bold;text-align:left}h1 svg{width:20px;height:20px;margin:0;flex:none;color:var(--dim)}
+h1{min-width:0}h1 button{font-size:21px}
+.note{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#463300;color:#ffdc8a;border-radius:12px;padding:10px 10px 10px 14px;margin:10px 0}
+.note button{flex:none;min-height:44px;padding:0 14px;background:#ffdc8a;color:#000;font-weight:bold}
+#days{max-height:62dvh;overflow:auto;display:grid;gap:8px}#days h3{margin:8px 0 0;font-size:16px;font-weight:normal;color:var(--dim)}
+#days button{display:flex;align-items:center;gap:14px;text-align:left;padding:8px 16px}#days b{flex:none}#days span{min-width:0;flex:1;overflow-wrap:anywhere}#days i{font-style:normal;color:#ffb4ab;flex:none}#days [aria-pressed=true] i{color:#a00000}
 
 #live{flex:1;min-width:0;background:var(--panel);border-radius:14px;padding:6px 12px 12px;margin:4px 0}
 #bar{border-radius:10px;padding:14px 10px;text-align:center;background:var(--go)}
-#bar.over{background:var(--over)}#bar.paused{background:#464646}#bar.off{background:#000;color:var(--dim)}#bar.off b{font-size:30px}
+#bar.soon{background:var(--soon)}#bar.over{background:var(--over)}#bar.paused{background:#464646}#bar.off{background:#000;color:var(--dim)}#bar.off b{font-size:30px}
 #bar b{display:block;font-size:min(18vw,84px);line-height:1;font-variant-numeric:tabular-nums}
 #bar.long b{font-size:min(14vw,66px)}
 #bar span{display:block;font-size:16px;margin-top:6px}
 .row{display:flex;gap:8px}.row>*{flex:1;min-width:0}
 #live .row{margin-top:8px}#live .row{gap:6px}#live .row button,#show,#setLen{background:var(--raise)}#live .row button{font-size:16px;padding:0;white-space:nowrap}#show,#setLen{width:100%;margin-top:8px}
 #now{display:flex;align-items:center;gap:8px}#label{flex:1;min-width:0;font-size:22px;line-height:1.2;font-weight:bold;overflow-wrap:anywhere}
-#sec{display:block;font-variant-numeric:tabular-nums;margin:0 0 8px}#penNow{min-height:44px}
+#secBtn{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:6px 12px;margin:0 0 8px;background:var(--raise);text-align:left;font-size:16px}#sec{flex:1;min-width:0;font-variant-numeric:tabular-nums}#secHint{flex:none;color:var(--dim);font-weight:400;font-size:14px}#secBtn.held #secHint{color:#ffd479;font-weight:bold}
+#secMenu{display:grid;gap:6px;margin:0 0 10px}#secMenu button{min-height:48px;padding:6px 12px;background:var(--raise);text-align:left;font-size:16px}#secMenu small{display:block;margin:0;color:var(--dim);font-weight:400}#penNow{min-height:44px}
 .late{color:#ffb4ab}
 #track{height:5px;border-radius:3px;background:#ffffff38;overflow:hidden;margin-bottom:12px}#track i{display:block;height:100%;background:#fff}#track.late i{background:#ff6b5e}
 
@@ -50,6 +57,7 @@ h1{font-size:26px;margin:0;flex:1}
 #list li.done::after{background:#a6a6a6}#list li.on::after{background:#fff}#list li.on.rec::after{background:#ff4a3d}
 .play{flex:1;min-width:0;min-height:62px;display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;padding:8px 4px;background:none}
 .play b{font-size:20px;min-width:0;overflow-wrap:anywhere}
+.play:has(small){align-items:baseline;padding:19px 4px 10px}.name{min-width:0}.name b,.name small{display:block}small{font-size:15px;line-height:1.35;font-weight:normal;color:var(--dim);overflow-wrap:anywhere}#songs{display:block;margin:2px 0 6px}
 .play span{flex:none;color:var(--dim)}
 .done b{color:var(--dim)}.done .over{color:#ffb4ab}.done .ok{color:#9be8b4}.done .under{color:#a9d0ff}
 .edit{width:48px;padding:0;background:none;color:var(--dim)}
@@ -97,8 +105,12 @@ button:disabled{opacity:.35}
 <body>
 <main>
   <div id="msg" role="alert" hidden></div>
-  <header><h1>Timers</h1><button id="gear" aria-label="Display setup"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg></button><button id="add" aria-label="Add a timer"><svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg></button></header>
+  <header><h1 id="head">Timers</h1><button id="gear" aria-label="Display setup"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg></button><button id="add" aria-label="Add a timer"><svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg></button></header>
   <a class="button" id="report" href="/log"><i hidden></i><span>Service report</span></a>
+  <p class="note" id="elsewhere" hidden><span></span><button>Go to it</button></p>
+  <p class="note" id="newer" hidden><span>The plan has changed in Elvanto.</span><button>Update</button></p>
+  <p class="note" id="stuck" hidden></p>
+  <p class="note" id="cut" hidden>The backstage screen has lost its connection. Its countdown carries on, but won't follow changes.</p>
   <ul id="list"></ul>
   <button id="end" hidden>End service</button>
   <p id="empty" hidden>No timers yet.<br>Tap + to add one.</p>
@@ -107,7 +119,13 @@ button:disabled{opacity:.35}
 <div id="spare" hidden>
   <section id="live" aria-label="Section going on now">
     <div id="now"><span id="label"></span><button class="edit" id="penNow"></button></div>
-    <span id="sec"></span>
+    <small id="songs" hidden></small>
+    <button id="secBtn" aria-expanded="false" aria-controls="secMenu"><span id="sec"></span><span id="secHint"></span></button>
+    <div id="secMenu" hidden>
+      <button id="hold"><span></span><small></small></button>
+      <button id="again">Start again from 0:00<small>For a section started too early</small></button>
+      <button id="drop">Clear this section<small>Stops both clocks, and leaves it out of the report</small></button>
+    </div>
     <div id="track"><i></i></div>
     <div id="bar"><b id="clock"></b><span id="note"></span></div>
     <div class="row" id="ctl">
@@ -158,9 +176,19 @@ button:disabled{opacity:.35}
   </div>
 </dialog>
 
+<dialog id="picker" aria-labelledby="pickTitle">
+  <div class="stack">
+    <h2 id="pickTitle">Services</h2>
+    <div id="days"></div>
+    <span class="dim" id="fresh"></span>
+    <button id="picked">Close</button>
+  </div>
+</dialog>
+
 <dialog id="setup" aria-label="Display setup">
   <div class="stack">
     <h2>Display setup</h2>
+    <span class="dim" id="where" hidden></span>
     <div id="screenWrap" class="stack"><span class="dim">Which screen</span><div class="row" id="screens"></div></div>
     <span class="dim">Bar height, <span id="hNow"></span>% of the screen</span>
     <div class="row"><button id="hLess">Shorter</button><button id="hMore">Taller</button><button id="hReset">Reset</button></div>
@@ -170,6 +198,7 @@ button:disabled{opacity:.35}
 <script src="/runsheet.js"></script>
 <script>
 const $=id=>document.getElementById(id);
+let view=null; // the service this phone has picked, or null to follow the one going on or next
 let st=null, got=0, seq=0, shown=0, ed=null, kind='length', gone=null;
 
 function clock(ms){
@@ -180,51 +209,59 @@ function clock(ms){
 const length=s=>Math.floor(s/60)+(s%60?':'+String(s%60).padStart(2,'0'):'');
 function when(c){
   if(c.kind==='length')return c.seconds?length(c.seconds)+' min':'No length';
-  const [h,m]=c.at.split(':');
-  return 'Until '+(h%12||12)+':'+m+(h<12?' am':' pm');
+  const [h,m,s]=c.at.split(':');
+  return 'Until '+(h%12||12)+':'+m+(+s?':'+s:'')+(h<12?' am':' pm');
 }
 function el(tag,props,...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
 const PEN='<svg viewBox="0 0 24 24"><path d="M4 20l1-4L16.500 4.500a2.100 2.100 0 0 1 3 3L8 19z"/></svg>';
-let listKey='', screenKey='', at;
+let menu=null, listKey='', screenKey='', at;
 const span=ms=>{const s=Math.floor(ms/1000),p=x=>String(x).padStart(2,'0');return s>=3600?Math.floor(s/3600)+':'+p(Math.floor(s/60)%60)+':'+p(s%60):Math.floor(s/60)+':'+p(s%60)};
-const go=c=>{gone=null;send('start',{id:c.id})};
+const named=(name,songs)=>el('div',{className:'name'},el('b',{textContent:name}),...songs?[el('small',{textContent:songs})]:[]); // a song set says what's in it
+const go=c=>{gone=null;view=null;send('start',{id:c.id})};
 function draw(){
   if(!st)return;
-  const t=st.timer, sec=st.section, on=t&&!t.hidden, here=sec?st.cues.findIndex(c=>c.id===sec.cue):-1;
+  services();
+  const t=st.timer, away=st.section&&st.section.service!==st.view?st.section:null, sec=away?null:st.section, on=t&&!t.hidden, here=sec?st.cues.findIndex(c=>c.id===sec.cue):-1;
   if(sec){
-    // The section clock: only moving on stops it.
-    const took=sec.ms+performance.now()-got, plan=sec.planned*1000, late=plan>0&&took-plan>=30000;
+    // The section clock. Nothing on stage stops it, only its own menu or moving on.
+    if(menu!==sec.cue)menu=null;
+    const took=sec.ms+(sec.paused?0:performance.now()-got), plan=sec.planned*1000, late=plan>0&&took-plan>=30000;
     $('label').textContent=sec.label||'Timer';
+    $('songs').hidden=!sec.songs; $('songs').textContent=sec.songs;
     $('sec').textContent=!plan?span(took):took-plan>=1000?span(took)+', '+span(took-plan)+' over':span(took)+' of '+span(plan);
     $('sec').className=$('track').className=late?'late':'';
+    $('secBtn').className=sec.paused?'held':''; $('secHint').textContent=(sec.paused?'Paused ':'Section time ')+(menu?'\u25B4':'\u25BE'); $('secBtn').setAttribute('aria-expanded',!!menu);
+    $('secMenu').hidden=!menu&&!sec.paused; $('again').hidden=$('drop').hidden=!menu; // Resume is always in sight
+    $('hold').firstElementChild.textContent=(sec.paused?'Resume':'Pause')+' section time'; $('hold').lastElementChild.textContent=t?'The stage countdown '+(t.paused?'stays paused':'carries on'):'';
     $('track').hidden=!plan; if(plan)$('track').firstElementChild.style.width=Math.min(100,took/plan*100)+'%';
     // The countdown on stage.
-    const [txt,over]=on?clock(t.paused?t.left:t.left-(performance.now()-got)):['Stage clear'];
-    $('clock').textContent=txt; $('note').textContent=!t?'This section has no countdown':!on?'The section is still being timed':t.paused?'Stage countdown, paused':'Stage countdown';
-    $('bar').className=(!on?'off':over?'over':t.paused?'paused':'')+(on&&txt.length>6?' long':'');
+    const left=on&&(t.paused?t.left:t.left-(performance.now()-got)), [txt,over]=on?clock(left):['Stage clear'];
+    $('clock').textContent=txt; $('note').textContent=!t?'This section has no countdown':!on?'The section is still being timed':t.paused?'Stage countdown, paused':'Stage countdown'+(t.kind==='time'&&here>=0&&st.cues[here].kind==='time'?' u'+when(st.cues[here]).slice(1):'');
+    $('bar').className=(!on?'off':over?'over':t.paused?'paused':left<=300000?'soon':'')+(on&&txt.length>6?' long':'');
     $('ctl').hidden=!on; $('show').hidden=!t||on; $('setLen').hidden=!!t||here<0; $('penNow').hidden=here<0;
     if(t){$('pause').hidden=t.kind==='time'; $('pause').textContent=t.paused?'Resume':'Pause'}
   }
-  const key=JSON.stringify([st.cues,sec&&sec.cue,sec&&sec.recording,st.done]);
+  const key=JSON.stringify([st.view,st.cues,sec&&sec.cue,sec&&sec.recording,st.recording,st.done,!!away]);
   if(key!==listKey){ // rebuild only on change, so taps are never lost
     listKey=key;
     const now=()=>el('li',{className:'on'+(sec.recording?' rec':'')},$('live'));
     const rows=st.cues.map(c=>{
       if(sec&&c.id===sec.cue)return now();
       const name=c.label||when(c), was=st.done[c.id];
-      const play=el('button',{className:'play',onclick:()=>go(c)},el('b',{textContent:name}));
+      const play=el('button',{className:'play',onclick:()=>go(c)},named(name,c.from?.songs));
       if(was||c.label)play.append(el('span',{textContent:was?was.says:when(c),className:was?was.result:''}));
-      play.setAttribute('aria-label',(was?'Go back to ':'Start ')+name+(was?', '+was.says:''));
+      play.setAttribute('aria-label',(was?'Go back to ':'Start ')+name+(c.from?.songs?', '+c.from.songs:'')+(was?', '+was.says:''));
       const pen=el('button',{className:'edit',innerHTML:PEN,onclick:()=>edit(c)});
       pen.setAttribute('aria-label','Edit '+name);
       return el('li',{className:was?'done':''},play,pen);
     });
     if(!sec)$('spare').append($('live')); else if(here<0)rows.unshift(now()); // its timer was deleted
     $('list').replaceChildren(...rows);
-    $('empty').hidden=rows.length>0;
-    const next=sec?st.cues[here+1]:Object.keys(st.done).length?null:st.cues[0];
-    $('foot').hidden=!next&&!sec; $('end').hidden=!sec||!next;
-    $('next').firstElementChild.textContent=next?(sec?'Next: ':'Start: ')+(next.label||when(next)):'End service';
+    $('empty').hidden=rows.length>0; $('empty').firstChild.data=st.view?'Elvanto has no plan for this one yet.':'No timers yet.';
+    const last=st.cues.map(c=>!!st.done[c.id]).lastIndexOf(true), idle=!sec&&!away&&last>=0&&st.recording; // a section was cleared, but the service goes on
+    const next=sec?st.cues[here+1]:idle?st.cues[last+1]:away||last>=0?null:st.cues[0];
+    $('foot').hidden=!next&&!sec&&!idle; $('end').hidden=!sec&&!idle||!next;
+    $('next').firstElementChild.textContent=next?(sec||idle?'Next: ':'Start: ')+(next.label||when(next)):'End service';
     $('next').lastElementChild.textContent=next&&next.label?when(next):'';
     $('next').onclick=()=>next?go(next):send('end');
     if(at!==(sec&&sec.cue)){ // keep what's going on now in view, with the one before it above
@@ -235,8 +272,10 @@ function draw(){
   $('report').firstElementChild.hidden=!st.recording; $('report').lastElementChild.textContent=st.recording?'Service report, recording':'Service report';
   const g=gone&&performance.now()<gone.until;
   $('toast').hidden=!(g||st.undo>performance.now()-got);
-  $('toastText').textContent=g?'Timer deleted':sec?'Moved to '+(sec.label||'Timer'):'Service ended';
+  $('toastText').textContent=g?'Timer deleted':{hold:'Section time paused',go:'Section time resumed',again:'Section time back to 0:00',drop:'Section cleared'}[st.did]||(st.section?'Moved to '+(st.section.label||'Timer'):'Service ended');
 
+  $('cut').hidden=!(st.display==='off'&&st.section);
+  $('where').hidden=!st.display; $('where').textContent='On the linked backstage PC, '+(st.display==='on'?'connected':'not connected. Check that it\'s on.');
   const s=st.settings, n=st.screens.length, cur=s.screen>=1&&s.screen<=n?s.screen:Math.min(2,n);
   $('hNow').textContent=s.height; $('screenWrap').hidden=n<2;
   if(screenKey!==n+'/'+cur){
@@ -248,20 +287,56 @@ function draw(){
   }
 }
 
+// Services from Elvanto: which one this phone shows, and what needs attention.
+const noon=d=>new Date(d+'T12:00'), day=(d,long)=>noon(d).toLocaleDateString('en-AU',long?{weekday:'long',day:'numeric',month:'long'}:{weekday:'short',day:'numeric',month:'short'});
+const hour=t=>{const [h,m]=t.split(':');return (h%12||12)+':'+m+(h<12?' am':' pm')};
+const clean=v=>v.name.replace(/[\s,-]*\d{1,2}:\d\d\s*([ap]m)?$/i,'')||'Service'; // the time is already beside it
+const title=v=>v?day(v.date).replace(',','').replace(/ /g,'\u00a0')+', '+hour(v.at).replace(' ','\u00a0'):'Other timers'; // only breaks between day and time
+let headKey='';
+function services(){
+  const v=st.services.find(x=>x.id===st.view), e=st.elvanto, away=st.section&&st.section.service!==st.view;
+  const read=e.read&&new Date(e.read).toLocaleString('en-AU',{weekday:'short',hour:'numeric',minute:'2-digit'});
+  const old=e.read?st.now-new Date(e.read):Infinity;
+  const key=JSON.stringify([st.view,st.services,e,old>=3600000,st.changed,away,st.section&&st.section.service,view]);
+  if(key===headKey)return; headKey=key;
+  if(st.services.length){
+    const b=el('button',{onclick:()=>$('picker').showModal(),innerHTML:'<span></span><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>'});
+    b.firstChild.textContent=title(v); $('head').replaceChildren(b);
+  }else $('head').textContent='Timers';
+  $('elsewhere').hidden=!away; if(away)$('elsewhere').firstChild.textContent=title(st.services.find(x=>x.id===st.section.service))+' is on now.';
+  $('newer').hidden=!st.changed;
+  $('stuck').hidden=e.state!=='signin'&&(e.state!=='trouble'||old<3600000); // one failed reading is nothing to worry about
+  $('stuck').textContent=e.says+(read?'. These plans are from '+read+'.':'.');
+  $('fresh').textContent=e.state==='reading'?'Reading Elvanto…':read?'Read from Elvanto '+read:'';
+  let last='';
+  const rows=st.services.flatMap(x=>{
+    const b=el('button',{onclick:()=>show(x.id)},el('b',{textContent:hour(x.at)}),el('span',{textContent:clean(x)}));
+    if(st.section&&st.section.service===x.id)b.append(el('i',{textContent:'On now'})); else if(x.done)b.append(el('span',{textContent:'Finished',style:'flex:none'}));
+    b.setAttribute('aria-pressed',x.id===st.view);
+    const d=x.date===last?[]:[el('h3',{textContent:day(x.date,true)})]; last=x.date;
+    return [...d,b];
+  });
+  const other=el('button',{textContent:'Other timers',onclick:()=>show('')}); other.setAttribute('aria-pressed',!st.view);
+  $('days').replaceChildren(...rows,el('h3',{textContent:'Not from Elvanto'}),other);
+}
+function show(id){view=id;$('picker').close();gone=null;call('/api/state')}
+
 function say(m){$('msg').hidden=!m;$('msg').textContent=m||''}
 function signIn(){ // only through a Cloudflare Tunnel, when its login has run out
   say('Your login has run out. ');
   $('msg').append(el('button',{textContent:'Sign in again',onclick:()=>location.reload()}));
 }
-const lost=()=>location.protocol==='https:'?"Can't reach the backstage PC. It may be off, or this phone is offline.":"Can't reach the backstage PC. Check this phone is on the same WiFi.";
+const lost=()=>location.protocol==='https:'?"Can't reach the EastTimers PC. It may be off, or this phone is offline.":"Can't reach the EastTimers PC. Check this phone is on the same WiFi.";
 async function call(url,opt){
+  if(view!==null)url+=(url.includes('?')?'&':'?')+'service='+encodeURIComponent(view);
   const n=++seq, c=new AbortController(), k=setTimeout(()=>c.abort(),5000);
   try{
     const r=await fetch(url,{...opt,headers:{...opt?.headers,'X-Requested-With':'XMLHttpRequest'},signal:c.signal,cache:'no-store'});
     if(r.status===401){signIn();return false}
+    if(r.status===410){location.href='/';return false} // the timers moved to another PC
     if(!r.ok){say(await r.text());return false}
     const j=await r.json();
-    if(n>shown){shown=n;st=j;got=performance.now();say('');draw()}
+    if(n>shown){shown=n;st=j;got=performance.now();if(view!==null&&st.section&&st.section.service===view)view=null;say('');draw()} // once it's on, follow along
     return true;
   }catch(e){say(lost());return false}
   finally{clearTimeout(k)}
@@ -303,7 +378,7 @@ $('form').onsubmit=async e=>{
   if(kind==='time'&&!$('at').value){$('at').focus();return}
   $('save').disabled=true;
   const isNew=!ed.id;
-  const ok=await send('save',{id:ed.id,label:$('name').value,kind,seconds:$('mins').value||!blank()?cap(secs()||60):0,at:$('at').value,index:-1});
+  const ok=await send('save',{id:ed.id,service:ed.id?ed.service:st.view,label:$('name').value,kind,seconds:$('mins').value||!blank()?cap(secs()||60):0,at:$('at').value,index:-1});
   $('save').disabled=false;
   $('edErr').hidden=ok; if(!ok){$('edErr').textContent="Didn't save. "+$('msg').textContent;return}
   $('editor').close();
@@ -324,12 +399,13 @@ $('file').onchange=async()=>{
   const n=run.length;
   $('loadTitle').textContent=n?'Load '+n+(n===1?' timer?':' timers?'):"Couldn't read that file";
   $('loadErr').textContent='Pick the service run PDF printed from Elvanto.'; $('loadErr').hidden=n>0;
-  $('found').replaceChildren(...run.map(i=>el('li',{},el('b',{textContent:i.label}),el('span',{textContent:when({kind:'length',...i})}))));
+  $('found').replaceChildren(...run.map(i=>el('li',{},named(i.label,i.songs),el('span',{textContent:when(doneBy(i,sheet))}))));
   $('found').hidden=$('loadGo').hidden=!n; $('loadNo').textContent=n?'Cancel':'Close';
   $('loader').showModal();
 };
 $('loadGo').onclick=async()=>{
   $('loadGo').disabled=true;
+  if(st.services.length)view=''; // a PDF goes in the list that isn't from Elvanto
   const ok=await send('load',{items:run,sheet});
   $('loadGo').disabled=false;
   $('loadErr').hidden=ok; if(ok)$('loader').close(); else $('loadErr').textContent="Didn't load. "+$('msg').textContent;
@@ -353,10 +429,14 @@ $('undo').onclick=()=>{
 };
 $('pause').onclick=()=>send(st.timer&&st.timer.paused?'resume':'pause');
 $('clear').onclick=()=>send('clear'); $('show').onclick=()=>send('show');
+$('secBtn').onclick=()=>{menu=menu?null:st.section.cue;draw()};
+const clockDo=what=>{menu=null;gone=null;send(what,{id:st.section.cue})};
+$('hold').onclick=()=>clockDo(st.section.paused?'go':'hold'); $('again').onclick=()=>clockDo('again'); $('drop').onclick=()=>clockDo('drop');
 $('end').onclick=()=>{gone=null;send('end')};
 const editNow=()=>edit(st.cues.find(c=>c.id===st.section.cue));
 $('penNow').innerHTML=PEN; $('penNow').setAttribute('aria-label','Edit this section'); $('penNow').onclick=$('setLen').onclick=editNow;
 document.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>send('adjust',{seconds:+b.dataset.add}));
+$('picked').onclick=()=>$('picker').close(); $('elsewhere').lastChild.onclick=()=>{view=null;call('/api/state')}; $('newer').lastChild.onclick=()=>send('take-plan',{id:st.view});
 $('gear').onclick=()=>$('setup').showModal(); $('done').onclick=()=>$('setup').close();
 const height=h=>send('settings',{screen:st.settings.screen,height:Math.min(60,Math.max(5,h))});
 $('hLess').onclick=()=>height(st.settings.height-.5); $('hMore').onclick=()=>height(st.settings.height+.5); $('hReset').onclick=()=>height(30);

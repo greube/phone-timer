@@ -66,6 +66,10 @@ func TestSegments(t *testing.T) {
 		{"mis-tap and back", "0 start A 5:00\n100 start B 3:00\n110 start A 5:00\n300 clear", "A 5:00/5:00"},
 		{"two mis-taps and back", "0 start A 5:00\n100 start B 3:00\n110 start C 3:00\n120 start A 5:00\n300 clear", "A 5:00/5:00"},
 		{"skipped past", "0 start A 5:00\n300 start B 3:00\n310 start C 4:00\n550 clear", "A 5:00/5:00 | C 4:10/4:00"},
+		{"short, but paused on purpose", "0 start A 5:00\n300 start B 3:00\n308 hold\n313 start C 3:00\n493 clear", "A 5:00/5:00 | B 0:08/3:00 [Section time paused for 5 sec, not counted] | C 3:00/3:00"},
+		{"short, stage paused", "0 start A 5:00\n10 pause\n14 start B 3:00\n194 clear", "A 0:14/5:00 [Stage countdown paused at 10:00 AM] | B 3:00/3:00"},
+		{"skipped past one, paused the next", "0 start A 5:00\n300 start B 3:00\n305 start C 3:00\n310 hold\n315 start D 3:00\n495 clear", "A 5:00/5:00 | C 0:10/3:00 [Section time paused for 5 sec, not counted] | D 3:00/3:00"},
+		{"mis-tap, paused in a panic", "0 start A 5:00\n100 start B 3:00\n103 pause\n106 start A 5:00\n300 clear", "A 5:00/5:00"},
 		{"skipped at the start", "0 start A 5:00\n5 start B 3:00\n180 clear", "B 3:00/3:00"},
 		{"stopped quickly for good", "0 start A 5:00\n300 start B 3:00\n310 clear", "A 5:00/5:00"},
 		{"stopped and started again", "0 start A 5:00\n100 clear\n125 start A 5:00\n400 clear",
@@ -80,7 +84,19 @@ func TestSegments(t *testing.T) {
 			"A 6:40/5:00 [In 3 parts] | B 3:20/3:00 [In 2 parts]"},
 		{"really short item", "0 start A 5:00\n300 start B 0:30\n315 start C 4:00\n555 clear", "A 5:00/5:00 | B 0:15/0:30 | C 4:00/4:00"},
 		{"short item, mis-tapped", "0 start A 5:00\n100 start B 0:30\n105 start A 5:00\n300 clear", "A 5:00/5:00"},
-		{"paused", "0 start A 5:00\n60 pause\n120 resume\n360 clear", "A 6:00/5:00 [Paused at 10:01 AM]"},
+		{"section paused", "0 start A 5:00\n60 hold\n190 go\n400 start B 3:00\n580 clear", "A 4:30/5:00 [Section time paused for 2:10, not counted] | B 3:00/3:00"},
+		{"paused twice, ended paused", "0 start A 5:00\n60 hold\n70 go\n100 hold\n160 start B 3:00\n340 clear", "A 1:30/5:00 [Section time paused for 1:10, not counted] | B 3:00/3:00"},
+		{"mis-tap while paused", "0 start A 5:00\n60 hold\n120 start B 3:00\n125 start A 5:00\n300 clear", "A 4:00/5:00 [Section time paused for 1 min, not counted]"},
+		{"undo a start while paused", "0 start A 5:00\n60 hold\n120 start B 3:00\n123 undo\n180 go\n300 clear", "A 3:00/5:00 [Section time paused for 2 min, not counted]"},
+		{"pause undone", "0 start A 5:00\n60 hold\n63 undo\n300 clear", "A 5:00/5:00"},
+		{"resume undone", "0 start A 5:00\n60 hold\n120 go\n123 undo\n180 go\n300 clear", "A 3:00/5:00 [Section time paused for 2 min, not counted]"},
+		{"again", "0 start W 1:00\n60 start A 5:00\n120 again\n420 clear", "W 1:00/1:00 | A 5:00/5:00 [Started again from 0:00 at 10:02 AM, 1 min before that not counted]"},
+		{"again undone", "0 start A 5:00\n60 again\n63 undo\n300 clear", "A 5:00/5:00"},
+		{"again when back to it", "0 start A 5:00\n200 start B 3:00\n300 start A 5:00\n340 again\n400 clear", "A 1:00/5:00 [Started again from 0:00 at 10:05 AM, 4 min before that not counted] | B 1:40/3:00"},
+		{"dropped", "0 start A 5:00\n300 start B 3:00\n400 drop\n410 start B 3:00\n590 clear", "A 5:00/5:00 | Notimer 1:50 | B 3:00/3:00"},
+		{"drop undone", "0 start A 5:00\n300 start B 3:00\n400 drop\n403 undo\n480 clear", "A 5:00/5:00 | B 3:00/3:00"},
+		{"dropped, then ended", "0 start A 5:00\n300 start B 3:00\n400 drop\n410 finish\n412 undo\n420 finish", "A 5:00/5:00"},
+		{"paused", "0 start A 5:00\n60 pause\n120 resume\n360 clear", "A 6:00/5:00 [Stage countdown paused at 10:01 AM]"},
 	} {
 		if g := table(workOut(script(t, c.taps), ten.Add(time.Hour), false)); g != c.want {
 			t.Errorf("%s:\n got %s\nwant %s", c.name, g, c.want)
@@ -100,7 +116,7 @@ func TestSegments(t *testing.T) {
 
 func TestSegmentsWithSheet(t *testing.T) {
 	sheet := &Sheet{Name: "Sunday AM", Date: "2026-12-27", At: "10:00:00", Items: []PlanItem{
-		{"Music", 600, "09:50:00"}, {"A", 300, "10:00:00"}, {"B", 180, "10:05:00"}, {"C", 60, "10:08:00"}}}
+		{Label: "Music", Seconds: 600, At: "09:50:00"}, {Label: "A", Seconds: 300, At: "10:00:00"}, {Label: "B", Seconds: 180, At: "10:05:00"}, {Label: "C", Seconds: 60, At: "10:08:00"}}}
 	taps := append([]Tap{{At: ten.Add(-time.Hour), Do: "open", Sheet: sheet}},
 		script(t, "-590 start Music 10:00\n-4 start A 5:00\n400 start B 3:00\n600 clear")...)
 	taps[2].Set = 360 // changed in the list before it started
